@@ -37,7 +37,7 @@ const isOriginAllowed = (origin) => {
 // Initialize Socket.io with unified CORS config
 const io = new Server(server, {
   cors: {
-    origin: (origin, callback) => callback(null, true),
+    origin: (origin, callback) => callback(null, isOriginAllowed(origin)),
     methods: ['GET', 'POST', 'PUT', 'DELETE'],
     credentials: true
   }
@@ -60,7 +60,7 @@ app.use(helmet({
 
 // CORS - unified with socket.io config
 app.use(cors({
-  origin: (origin, callback) => callback(null, true),
+  origin: (origin, callback) => callback(null, isOriginAllowed(origin)),
   credentials: true
 }));
 
@@ -137,18 +137,21 @@ io.on('connection', (socket) => {
 
   // Customer or Driver joins order room
   socket.on('joinOrderRoom', (orderId) => {
+    if (!orderId) return;
     socket.join(`order_${orderId}`);
     console.log(`Socket ${socket.id} joined order room: order_${orderId}`);
   });
 
   // Restaurant owner joins their store room
   socket.on('joinRestaurantRoom', (restaurantId) => {
+    if (!restaurantId) return;
     socket.join(`restaurant_${restaurantId}`);
     console.log(`Restaurant owner joined room: restaurant_${restaurantId}`);
   });
 
   // Driver emits live GPS coordinates
   socket.on('sendDriverLocation', (data) => {
+    if (!data || !data.orderId) return;
     const { orderId, lat, lng, progressPercent } = data;
     io.to(`order_${orderId}`).emit('locationUpdate', {
       orderId,
@@ -158,12 +161,14 @@ io.on('connection', (socket) => {
 
   // Leave order room
   socket.on('leaveOrderRoom', (orderId) => {
+    if (!orderId) return;
     socket.leave(`order_${orderId}`);
     console.log(`Socket ${socket.id} left order room: order_${orderId}`);
   });
 
   // Leave restaurant room
   socket.on('leaveRestaurantRoom', (restaurantId) => {
+    if (!restaurantId) return;
     socket.leave(`restaurant_${restaurantId}`);
     console.log(`Socket ${socket.id} left restaurant room: restaurant_${restaurantId}`);
   });

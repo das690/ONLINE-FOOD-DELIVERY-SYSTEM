@@ -81,7 +81,14 @@ function App() {
                 </ProtectedRoute>
               }
             />
-            <Route path="/track/:orderId" element={<TrackOrder />} />
+            <Route
+              path="/track/:orderId"
+              element={
+                <ProtectedRoute>
+                  <TrackOrder />
+                </ProtectedRoute>
+              }
+            />
             <Route
               path="/dashboard"
               element={

@@ -1,4 +1,6 @@
+const mongoose = require('mongoose');
 const User = require('../models/User');
+const Restaurant = require('../models/Restaurant');
 const bcrypt = require('bcryptjs');
 const jwt = require('jsonwebtoken');
 const crypto = require('crypto');
@@ -19,10 +21,13 @@ const generateToken = (user) => {
 // @route   POST /api/auth/register
 exports.register = async (req, res) => {
   try {
-    const { name, email, password, role, adminSecret, phone, address } = req.body;
+    const { name, email, password, role, adminSecret, phone, address } = req.body || {};
 
     if (!name || !email || !password) {
       return res.status(400).json({ message: 'Name, email, and password are required' });
+    }
+    if (String(password).length < 6) {
+      return res.status(400).json({ message: 'Password must be at least 6 characters long' });
     }
 
     // Check if user exists
@@ -72,6 +77,7 @@ exports.register = async (req, res) => {
         role: user.role,
         phone: user.phone,
         avatar: user.avatar,
+        address: user.address || '',
         favorites: user.favorites || [],
         savedAddresses: user.savedAddresses || []
       }
@@ -86,7 +92,7 @@ exports.register = async (req, res) => {
 // @route   POST /api/auth/login
 exports.login = async (req, res) => {
   try {
-    const { email, password } = req.body;
+    const { email, password } = req.body || {};
 
     if (!email || !password) {
       return res.status(400).json({ message: 'Email and password are required' });
@@ -115,6 +121,7 @@ exports.login = async (req, res) => {
         role: user.role,
         phone: user.phone,
         avatar: user.avatar,
+        address: user.address || '',
         favorites: user.favorites || [],
         savedAddresses: user.savedAddresses || []
       }
@@ -129,7 +136,7 @@ exports.login = async (req, res) => {
 // @route   POST /api/auth/demo-login
 exports.demoLogin = async (req, res) => {
   try {
-    const { role } = req.body; // 'customer' | 'restaurant_owner' | 'admin'
+    const { role } = req.body || {}; // 'customer' | 'restaurant_owner' | 'admin'
     const targetRole = ['customer', 'restaurant_owner', 'admin'].includes(role) ? role : 'customer';
 
     const demoEmails = {
@@ -178,6 +185,7 @@ exports.demoLogin = async (req, res) => {
         role: user.role,
         phone: user.phone,
         avatar: user.avatar,
+        address: user.address || '',
         favorites: user.favorites || [],
         savedAddresses: user.savedAddresses || []
       }
@@ -210,15 +218,15 @@ exports.getMe = async (req, res) => {
 // @route   PUT /api/auth/profile
 exports.updateProfile = async (req, res) => {
   try {
-    const { name, phone, avatar, address } = req.body;
+    const { name, phone, avatar, address } = req.body || {};
     const user = await User.findById(req.user._id);
 
     if (!user) return res.status(404).json({ message: 'User not found' });
 
-    if (name) user.name = name.trim();
-    if (phone) user.phone = phone;
-    if (avatar) user.avatar = avatar;
-    if (address) user.address = address;
+    if (name !== undefined && String(name).trim()) user.name = String(name).trim();
+    if (phone !== undefined) user.phone = String(phone).trim();
+    if (avatar !== undefined) user.avatar = String(avatar).trim();
+    if (address !== undefined) user.address = String(address).trim();
 
     await user.save();
 
@@ -244,8 +252,9 @@ exports.updateProfile = async (req, res) => {
 // @route   POST /api/auth/address
 exports.addAddress = async (req, res) => {
   try {
-    const { label, street, city, state, zipCode, phone, isDefault } = req.body;
+    const { label, street, city, state, zipCode, phone, isDefault } = req.body || {};
     const user = await User.findById(req.user._id);
+    if (!user) return res.status(404).json({ message: 'User not found' });
 
     if (!street || !city) {
       return res.status(400).json({ message: 'Street and City are required' });
@@ -257,8 +266,8 @@ exports.addAddress = async (req, res) => {
 
     user.savedAddresses.push({
       label: label || 'Home',
-      street,
-      city,
+      street: String(street).trim(),
+      city: String(city).trim(),
       state: state || '',
       zipCode: zipCode || '',
       phone: phone || user.phone || '',
@@ -277,6 +286,8 @@ exports.addAddress = async (req, res) => {
 exports.deleteAddress = async (req, res) => {
   try {
     const user = await User.findById(req.user._id);
+    if (!user) return res.status(404).json({ message: 'User not found' });
+
     user.savedAddresses = user.savedAddresses.filter(
       addr => addr._id.toString() !== req.params.addressId
     );
@@ -291,8 +302,18 @@ exports.deleteAddress = async (req, res) => {
 // @route   POST /api/auth/favorites/:restaurantId
 exports.toggleFavorite = async (req, res) => {
   try {
-    const user = await User.findById(req.user._id);
     const restId = req.params.restaurantId;
+    if (!mongoose.Types.ObjectId.isValid(restId)) {
+      return res.status(404).json({ message: 'Restaurant not found' });
+    }
+
+    const restaurantExists = await Restaurant.exists({ _id: restId });
+    if (!restaurantExists) {
+      return res.status(404).json({ message: 'Restaurant not found' });
+    }
+
+    const user = await User.findById(req.user._id);
+    if (!user) return res.status(404).json({ message: 'User not found' });
 
     const existsIndex = user.favorites.findIndex(f => f.toString() === restId.toString());
     let isFavorite = false;
@@ -316,7 +337,7 @@ exports.toggleFavorite = async (req, res) => {
 // @route   POST /api/auth/forgot-password
 exports.forgotPassword = async (req, res) => {
   try {
-    const { email } = req.body;
+    const { email } = req.body || {};
     if (!email) return res.status(400).json({ message: 'Email is required' });
 
     const user = await User.findOne({ email: email.toLowerCase().trim() });
@@ -374,7 +395,7 @@ exports.forgotPassword = async (req, res) => {
 // @route   POST /api/auth/reset-password/:token
 exports.resetPassword = async (req, res) => {
   try {
-    const { password } = req.body;
+    const { password } = req.body || {};
     if (!password || password.length < 6) {
       return res.status(400).json({ message: 'Password must be at least 6 characters long' });
     }

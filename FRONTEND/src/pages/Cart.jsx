@@ -9,6 +9,7 @@ import {
   applyCoupon,
   removeCoupon,
   setTip,
+  setSpecialInstructions,
   setDeliveryPreferences
 } from '../redux/cartSlice';
 import { addToast } from '../redux/uiSlice';
@@ -19,10 +20,8 @@ import {
   Minus,
   Percent,
   ArrowRight,
-  Sparkles,
   ShieldCheck,
   Check,
-  X,
   FileText,
   HeartHandshake,
   Leaf,
@@ -44,6 +43,7 @@ const Cart = () => {
     tax,
     discount,
     tip,
+    specialInstructions,
     deliveryPreferences,
     totalAmount,
     appliedCoupon
@@ -55,7 +55,6 @@ const Cart = () => {
   const [couponInput, setCouponInput] = useState('');
   const [couponError, setCouponError] = useState('');
   const [couponSuccess, setCouponSuccess] = useState('');
-  const [specialInstructions, setSpecialInstructions] = useState('');
 
   // Fetch available coupons from server
   useEffect(() => {
@@ -85,7 +84,7 @@ const Cart = () => {
 
       dispatch(applyCoupon(response.data));
       setCouponSuccess(response.data.message);
-      dispatch(addToast({ message: `Coupon ${code} applied! Saved ₹${response.data.discountAmount || discount}`, type: 'success' }));
+      dispatch(addToast({ message: `Coupon ${code} applied! Saved ₹${response.data.discountAmount}`, type: 'success' }));
       setCouponInput('');
     } catch (err) {
       setCouponError(err.response?.data?.message || 'Invalid coupon code');
@@ -232,7 +231,7 @@ const Cart = () => {
             <textarea
               rows="2"
               value={specialInstructions}
-              onChange={(e) => setSpecialInstructions(e.target.value)}
+              onChange={(e) => dispatch(setSpecialInstructions(e.target.value))}
               placeholder="e.g. Please make it less spicy, do not ring the doorbell, extra mint chutney..."
               className="w-full text-xs sm:text-sm p-3.5 border border-surface-200 rounded-2xl outline-none focus:ring-2 focus:ring-brand-500 font-medium bg-surface-50"
             ></textarea>

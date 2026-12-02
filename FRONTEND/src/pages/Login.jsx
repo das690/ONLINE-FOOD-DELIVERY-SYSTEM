@@ -3,14 +3,16 @@ import { useNavigate, Link, useLocation } from 'react-router-dom';
 import { useDispatch } from 'react-redux';
 import { loginSuccess } from '../redux/authSlice';
 import api from '../utils/api';
-import { Lock, Mail, Eye, EyeOff, UtensilsCrossed, Sparkles, ArrowRight } from 'lucide-react';
+import { Lock, Mail, Eye, EyeOff, UtensilsCrossed, Sparkles } from 'lucide-react';
 
 const Login = () => {
   const navigate = useNavigate();
   const dispatch = useDispatch();
   const location = useLocation();
 
-  const from = location.state?.from?.pathname || '/';
+  const from = location.state?.from
+    ? `${location.state.from.pathname}${location.state.from.search || ''}`
+    : '/';
 
   const [formData, setFormData] = useState({
     email: '',
@@ -75,22 +77,25 @@ const Login = () => {
           <div className="grid grid-cols-3 gap-2">
             <button
               type="button"
+              disabled={loading}
               onClick={() => handleDemoLogin('customer')}
-              className="py-2.5 px-1 text-center bg-white hover:bg-brand-100/80 border border-brand-200 rounded-xl text-xs font-black text-surface-800 shadow-xs active:scale-95 transition touch-target"
+              className="py-2.5 px-1 text-center bg-white hover:bg-brand-100/80 disabled:opacity-50 border border-brand-200 rounded-xl text-xs font-black text-surface-800 shadow-sm active:scale-95 transition touch-target"
             >
               👤 Customer
             </button>
             <button
               type="button"
+              disabled={loading}
               onClick={() => handleDemoLogin('restaurant_owner')}
-              className="py-2.5 px-1 text-center bg-white hover:bg-brand-100/80 border border-brand-200 rounded-xl text-xs font-black text-surface-800 shadow-xs active:scale-95 transition touch-target"
+              className="py-2.5 px-1 text-center bg-white hover:bg-brand-100/80 disabled:opacity-50 border border-brand-200 rounded-xl text-xs font-black text-surface-800 shadow-sm active:scale-95 transition touch-target"
             >
               👨‍🍳 Partner
             </button>
             <button
               type="button"
+              disabled={loading}
               onClick={() => handleDemoLogin('admin')}
-              className="py-2.5 px-1 text-center bg-white hover:bg-brand-100/80 border border-brand-200 rounded-xl text-xs font-black text-surface-800 shadow-xs active:scale-95 transition touch-target"
+              className="py-2.5 px-1 text-center bg-white hover:bg-brand-100/80 disabled:opacity-50 border border-brand-200 rounded-xl text-xs font-black text-surface-800 shadow-sm active:scale-95 transition touch-target"
             >
               🛡️ Admin
             </button>

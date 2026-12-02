@@ -2,20 +2,25 @@ import React from 'react';
 import { useDispatch, useSelector } from 'react-redux';
 import { addToCart, removeFromCart } from '../redux/cartSlice';
 import { addToast } from '../redux/uiSlice';
-import { Star, Plus, Minus, Sparkles, Flame } from 'lucide-react';
+import { Star, Plus, Minus, Flame } from 'lucide-react';
 
 const MenuItem = ({ item, restaurantId, restaurantName }) => {
   const dispatch = useDispatch();
-  const { items } = useSelector((state) => state.cart);
+  const { items, restaurantId: cartRestaurantId } = useSelector((state) => state.cart);
 
   const cartItem = items.find((i) => i._id === item._id);
   const quantity = cartItem ? cartItem.quantity : 0;
+  const isUnavailable = item.isAvailable === false;
 
   const defaultFoodImg = "https://images.unsplash.com/photo-1546069901-ba9599a7e63c?w=400&q=80";
 
   const handleAdd = () => {
+    if (isUnavailable) return;
+    const hasRestaurantConflict = Boolean(cartRestaurantId && cartRestaurantId !== restaurantId && items.length > 0);
     dispatch(addToCart({ item, restaurantId, restaurantName }));
-    dispatch(addToast({ message: `Added ${item.name} to cart 🛒`, type: 'success' }));
+    if (!hasRestaurantConflict) {
+      dispatch(addToast({ message: `Added ${item.name} to cart 🛒`, type: 'success' }));
+    }
   };
 
   const handleRemove = () => {
@@ -92,7 +97,11 @@ const MenuItem = ({ item, restaurantId, restaurantName }) => {
 
         {/* Add Button or Stepper Button */}
         <div className="absolute -bottom-2.5">
-          {quantity > 0 ? (
+          {isUnavailable ? (
+            <span className="bg-surface-100 dark:bg-stone-800 text-surface-500 dark:text-stone-400 font-black text-[11px] px-3 py-2 rounded-xl border border-surface-200 dark:border-stone-700 shadow-sm min-h-[38px] inline-flex items-center">
+              Unavailable
+            </span>
+          ) : quantity > 0 ? (
             <div className="flex items-center space-x-2 bg-white dark:bg-stone-800 text-brand-600 font-black border-2 border-brand-500 rounded-xl px-2 py-1 shadow-md">
               <button
                 type="button"

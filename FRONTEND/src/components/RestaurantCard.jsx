@@ -27,13 +27,18 @@ const RestaurantCard = ({ restaurant }) => {
 
     try {
       dispatch(toggleFavoriteLocal(restaurant._id));
+      await api.post(`/auth/favorites/${restaurant._id}`);
       dispatch(addToast({
         message: isFav ? `Removed ${restaurant.name} from Favorites` : `Added ${restaurant.name} to Favorites ❤️`,
         type: isFav ? 'info' : 'success'
       }));
-      await api.post(`/auth/favorites/${restaurant._id}`);
     } catch (err) {
       console.error('Failed to toggle favorite', err);
+      dispatch(toggleFavoriteLocal(restaurant._id));
+      dispatch(addToast({
+        message: 'Could not update favorites. Please try again.',
+        type: 'error'
+      }));
     }
   };
 

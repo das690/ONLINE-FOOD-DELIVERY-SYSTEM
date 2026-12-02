@@ -1,5 +1,5 @@
 import React from 'react';
-import { Printer, X, UtensilsCrossed, CheckCircle2, ShieldCheck, Download } from 'lucide-react';
+import { Printer, X, UtensilsCrossed } from 'lucide-react';
 
 const InvoiceModal = ({ order, isOpen, onClose }) => {
   if (!isOpen || !order) return null;

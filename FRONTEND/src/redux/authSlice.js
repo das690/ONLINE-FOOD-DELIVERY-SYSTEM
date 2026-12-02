@@ -4,8 +4,7 @@ const safeParseJSON = (key) => {
   try {
     const value = localStorage.getItem(key);
     return value ? JSON.parse(value) : null;
-  } catch (e) {
-    console.warn(`Failed to parse localStorage key "${key}":`, e);
+  } catch (_e) {
     localStorage.removeItem(key);
     return null;
   }
@@ -58,6 +57,10 @@ const authSlice = createSlice({
     },
     setFavorites: (state, action) => {
       state.favorites = action.payload;
+      if (state.user) {
+        state.user.favorites = action.payload;
+        localStorage.setItem('user', JSON.stringify(state.user));
+      }
     },
     toggleFavoriteLocal: (state, action) => {
       const restId = action.payload;
@@ -66,6 +69,10 @@ const authSlice = createSlice({
         state.favorites.splice(index, 1);
       } else {
         state.favorites.push(restId);
+      }
+      if (state.user) {
+        state.user.favorites = [...state.favorites];
+        localStorage.setItem('user', JSON.stringify(state.user));
       }
     },
     setSelectedCity: (state, action) => {

@@ -1,4 +1,6 @@
 import axios from 'axios';
+import store from '../redux/store';
+import { logout } from '../redux/authSlice';
 
 // Normalize baseURL so that /api is always present whether or not VITE_API_URL includes it
 const rawBaseURL = import.meta.env.VITE_API_URL || 'https://online-food-delivery-system-i0ik.onrender.com';
@@ -26,13 +28,11 @@ api.interceptors.response.use(
   (response) => response,
   (error) => {
     if (error.response && error.response.status === 401) {
-      // Clear token if expired or invalid
+      // Clear token and sync Redux auth state if session expired or invalid
       const currentToken = localStorage.getItem('token');
       if (currentToken) {
         console.warn('Session expired or unauthorized. Logging out.');
-        localStorage.removeItem('token');
-        localStorage.removeItem('user');
-        // Let the application state handle redirection
+        store.dispatch(logout());
       }
     }
     return Promise.reject(error);

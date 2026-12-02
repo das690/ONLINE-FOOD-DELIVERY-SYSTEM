@@ -18,11 +18,18 @@ const recalculateTotals = (state) => {
   state.tax = Math.round(state.subtotal * 0.05);
 
   if (state.appliedCoupon) {
-    const calcDiscount = Math.min(
-      Math.round((state.subtotal * state.appliedCoupon.discountPercent) / 100),
-      state.appliedCoupon.maxDiscount || 150
-    );
-    state.discount = calcDiscount;
+    const minOrder = Number(state.appliedCoupon.minOrderAmount || 0);
+    if (state.subtotal < minOrder || state.subtotal === 0) {
+      state.appliedCoupon = null;
+      state.discount = 0;
+    } else {
+      const maxDiscount = state.appliedCoupon.maxDiscount ?? 150;
+      const calcDiscount = Math.min(
+        Math.round((state.subtotal * state.appliedCoupon.discountPercent) / 100),
+        maxDiscount
+      );
+      state.discount = calcDiscount;
+    }
   } else {
     state.discount = 0;
   }
@@ -38,9 +45,10 @@ const recalculateTotals = (state) => {
       restaurantName: state.restaurantName,
       appliedCoupon: state.appliedCoupon,
       tip: state.tip,
+      specialInstructions: state.specialInstructions,
       deliveryPreferences: state.deliveryPreferences
     }));
-  } catch (e) {
+  } catch (_e) {
     // Ignore storage errors
   }
 };
@@ -54,6 +62,7 @@ const initialState = {
   tax: 0,
   discount: 0,
   tip: savedCart?.tip || 0,
+  specialInstructions: savedCart?.specialInstructions || '',
   deliveryPreferences: savedCart?.deliveryPreferences || {
     noCutlery: false,
     contactless: false,
@@ -73,11 +82,12 @@ const cartSlice = createSlice({
   initialState,
   reducers: {
     addToCart: (state, action) => {
-      const { item, restaurantId, restaurantName } = action.payload;
+      const { item, restaurantId, restaurantName, quantity = 1 } = action.payload;
+      const addQty = Math.max(1, Math.floor(Number(quantity) || 1));
 
       // Check if item is from another restaurant
       if (state.restaurantId && state.restaurantId !== restaurantId && state.items.length > 0) {
-        state.conflictPending = { item, restaurantId, restaurantName };
+        state.conflictPending = { item, restaurantId, restaurantName, quantity: addQty };
         return;
       }
 
@@ -86,7 +96,7 @@ const cartSlice = createSlice({
 
       const existingItem = state.items.find(i => i._id === item._id);
       if (existingItem) {
-        existingItem.quantity += 1;
+        existingItem.quantity += addQty;
       } else {
         state.items.push({
           _id: item._id,
@@ -94,11 +104,30 @@ const cartSlice = createSlice({
           price: item.price,
           image: item.image,
           isVeg: item.isVeg,
-          quantity: 1,
+          quantity: addQty,
           category: item.category
         });
       }
 
+      recalculateTotals(state);
+    },
+    reorderItems: (state, action) => {
+      const { items, restaurantId, restaurantName } = action.payload;
+      if (!Array.isArray(items) || items.length === 0) return;
+
+      state.items = items.map(item => ({
+        _id: item.menuItemId || item._id,
+        name: item.menuItemName || item.name,
+        price: item.price,
+        image: item.image || '',
+        isVeg: item.isVeg !== undefined ? item.isVeg : true,
+        quantity: Math.max(1, Math.floor(Number(item.quantity) || 1)),
+        category: item.category || ''
+      }));
+      state.restaurantId = restaurantId;
+      state.restaurantName = restaurantName || '';
+      state.appliedCoupon = null;
+      state.conflictPending = null;
       recalculateTotals(state);
     },
     removeFromCart: (state, action) => {
@@ -136,6 +165,7 @@ const cartSlice = createSlice({
       state.restaurantName = '';
       state.appliedCoupon = null;
       state.tip = 0;
+      state.specialInstructions = '';
       state.deliveryPreferences = {
         noCutlery: false,
         contactless: false,
@@ -150,6 +180,10 @@ const cartSlice = createSlice({
       state.tip = Math.max(0, Number(action.payload) || 0);
       recalculateTotals(state);
     },
+    setSpecialInstructions: (state, action) => {
+      state.specialInstructions = action.payload || '';
+      recalculateTotals(state);
+    },
     setDeliveryPreferences: (state, action) => {
       state.deliveryPreferences = {
         ...state.deliveryPreferences,
@@ -158,7 +192,7 @@ const cartSlice = createSlice({
       recalculateTotals(state);
     },
     applyCoupon: (state, action) => {
-      state.appliedCoupon = action.payload; // { code, discountPercent, maxDiscount, discountAmount }
+      state.appliedCoupon = action.payload; // { code, discountPercent, maxDiscount, minOrderAmount, discountAmount }
       recalculateTotals(state);
     },
     removeCoupon: (state) => {
@@ -167,14 +201,14 @@ const cartSlice = createSlice({
     },
     resolveConflictAndAdd: (state) => {
       if (state.conflictPending) {
-        const { item, restaurantId, restaurantName } = state.conflictPending;
+        const { item, restaurantId, restaurantName, quantity = 1 } = state.conflictPending;
         state.items = [{
           _id: item._id,
           name: item.name,
           price: item.price,
           image: item.image,
           isVeg: item.isVeg,
-          quantity: 1,
+          quantity,
           category: item.category
         }];
         state.restaurantId = restaurantId;
@@ -192,12 +226,14 @@ const cartSlice = createSlice({
 
 export const {
   addToCart,
+  reorderItems,
   removeFromCart,
   deleteItem,
   clearCart,
   applyCoupon,
   removeCoupon,
   setTip,
+  setSpecialInstructions,
   setDeliveryPreferences,
   resolveConflictAndAdd,
   dismissConflict

@@ -1,3 +1,4 @@
+const mongoose = require('mongoose');
 const Order = require('../models/Order');
 const Restaurant = require('../models/Restaurant');
 const Coupon = require('../models/Coupon');
@@ -15,42 +16,65 @@ exports.placeOrder = async (req, res) => {
       specialInstructions = '',
       tip = 0,
       deliveryPreferences = {}
-    } = req.body;
+    } = req.body || {};
 
     if (!restaurantId || !items || !Array.isArray(items) || items.length === 0) {
       return res.status(400).json({ message: 'Restaurant and items are required' });
+    }
+
+    if (!mongoose.Types.ObjectId.isValid(restaurantId)) {
+      return res.status(404).json({ message: 'Restaurant not found' });
+    }
+
+    if (!['razorpay', 'cod', 'upi'].includes(paymentMethod)) {
+      return res.status(400).json({ message: 'Invalid payment method' });
     }
 
     const restaurant = await Restaurant.findById(restaurantId);
     if (!restaurant) {
       return res.status(404).json({ message: 'Restaurant not found' });
     }
+    if (restaurant.isOpen === false) {
+      return res.status(400).json({ message: 'This restaurant is currently closed and not accepting orders' });
+    }
 
-    // 1. Verify item prices from restaurant menu to prevent price tampering
+    // 1. Verify item prices strictly from restaurant menu to prevent price tampering
     let subtotal = 0;
     const verifiedItems = [];
 
     for (const item of items) {
-      const menuItem = restaurant.menu.find(
-        m => m._id.toString() === (item._id || item.menuItemId || '').toString()
-      ) || restaurant.menu.find(m => m.name.toLowerCase() === (item.name || item.menuItemName || '').toLowerCase());
+      const itemId = (item._id || item.menuItemId || '').toString();
+      const itemNameInput = (item.name || item.menuItemName || '').toLowerCase();
+      const menuItem = restaurant.menu.find(m => m._id.toString() === itemId) ||
+        restaurant.menu.find(m => m.name.toLowerCase() === itemNameInput);
 
-      const itemPrice = menuItem ? menuItem.price : Number(item.price || 0);
-      const itemName = menuItem ? menuItem.name : (item.name || item.menuItemName || 'Item');
-      const itemImage = menuItem ? menuItem.image : (item.image || '');
-      const itemVeg = menuItem ? menuItem.isVeg : (item.isVeg !== undefined ? item.isVeg : true);
-      const qty = Math.max(1, Number(item.quantity || 1));
+      if (!menuItem) {
+        return res.status(400).json({
+          message: `Menu item "${item.name || item.menuItemName || itemId}" was not found in this restaurant`
+        });
+      }
+      if (menuItem.isAvailable === false) {
+        return res.status(400).json({
+          message: `"${menuItem.name}" is currently unavailable`
+        });
+      }
 
+      const qty = Math.floor(Number(item.quantity));
+      if (!Number.isFinite(qty) || qty < 1) {
+        return res.status(400).json({ message: `Invalid quantity for "${menuItem.name}"` });
+      }
+
+      const itemPrice = menuItem.price;
       subtotal += itemPrice * qty;
 
       verifiedItems.push({
-        menuItemId: menuItem ? menuItem._id : null,
-        menuItemName: itemName,
-        name: itemName,
+        menuItemId: menuItem._id,
+        menuItemName: menuItem.name,
+        name: menuItem.name,
         quantity: qty,
         price: itemPrice,
-        image: itemImage,
-        isVeg: itemVeg,
+        image: menuItem.image || '',
+        isVeg: menuItem.isVeg,
         specialInstructions: item.specialInstructions || ''
       });
     }
@@ -65,20 +89,21 @@ exports.placeOrder = async (req, res) => {
 
     if (couponCode) {
       const coupon = await Coupon.findOne({
-        code: couponCode.toUpperCase().trim(),
+        code: String(couponCode).toUpperCase().trim(),
         isActive: true
       });
 
       if (coupon && (!coupon.expiresAt || coupon.expiresAt > new Date()) && subtotal >= coupon.minOrderAmount) {
         discount = Math.min(
           Math.round((subtotal * coupon.discountPercent) / 100),
-          coupon.maxDiscount || 150
+          coupon.maxDiscount ?? 150
         );
         appliedCoupon = coupon.code;
       }
     }
 
-    const tipAmount = Math.max(0, Number(tip) || 0);
+    const parsedTip = Number(tip);
+    const tipAmount = Number.isFinite(parsedTip) ? Math.max(0, parsedTip) : 0;
     const totalAmount = Math.max(0, subtotal + deliveryFee + tax - discount + tipAmount);
 
     // 4. Format delivery address
@@ -145,10 +170,14 @@ exports.placeOrder = async (req, res) => {
     await savedOrder.populate('customer', 'name email phone');
 
     // Notify restaurant via Socket.io
+    const orderPayload = {
+      ...savedOrder.toObject(),
+      customerName: savedOrder.customer?.name || 'Valued Customer'
+    };
     const io = req.app.get('io');
     if (io) {
-      io.to(`restaurant_${restaurantId}`).emit('newOrder', savedOrder);
-      io.emit('allOrdersUpdate', savedOrder);
+      io.to(`restaurant_${restaurantId}`).emit('newOrder', orderPayload);
+      io.emit('allOrdersUpdate', orderPayload);
     }
 
     res.status(201).json(savedOrder);
@@ -176,6 +205,9 @@ exports.getMyOrders = async (req, res) => {
 // @route   GET /api/orders/:id
 exports.getOrderById = async (req, res) => {
   try {
+    if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+      return res.status(404).json({ message: 'Order not found' });
+    }
     const order = await Order.findById(req.params.id)
       .populate('restaurant', 'name imageUrl location address phone owner')
       .populate('customer', 'name email phone');
@@ -205,6 +237,9 @@ exports.getOrderById = async (req, res) => {
 exports.getRestaurantOrders = async (req, res) => {
   try {
     const { restaurantId } = req.params;
+    if (!mongoose.Types.ObjectId.isValid(restaurantId)) {
+      return res.status(404).json({ message: 'Restaurant not found' });
+    }
     const restaurant = await Restaurant.findById(restaurantId);
     if (!restaurant) {
       return res.status(404).json({ message: 'Restaurant not found' });
@@ -232,16 +267,21 @@ exports.getRestaurantOrders = async (req, res) => {
 };
 
 // @desc    Get all orders (admin view)
-// @route   GET /api/orders
+// @route   GET /api/orders/all
 exports.getAllOrders = async (req, res) => {
   try {
     const orders = await Order.find()
-      .populate('restaurant', 'name location')
-      .populate('customer', 'name email')
+      .populate('restaurant', 'name location owner')
+      .populate('customer', 'name email phone')
       .sort({ createdAt: -1 })
       .limit(100);
 
-    res.status(200).json(orders);
+    const formattedOrders = orders.map(order => ({
+      ...order.toObject(),
+      customerName: order.customer?.name || 'Valued Customer'
+    }));
+
+    res.status(200).json(formattedOrders);
   } catch (error) {
     res.status(500).json({ message: 'Failed to fetch all orders', error: error.message });
   }
@@ -251,15 +291,20 @@ exports.getAllOrders = async (req, res) => {
 // @route   PUT /api/orders/:id/status
 exports.updateOrderStatus = async (req, res) => {
   try {
-    const { status, note } = req.body;
+    const { status, note } = req.body || {};
     const orderId = req.params.id;
+    if (!mongoose.Types.ObjectId.isValid(orderId)) {
+      return res.status(404).json({ message: 'Order not found' });
+    }
 
     const validStatuses = ['Pending', 'Confirmed', 'Preparing', 'Out for Delivery', 'Delivered', 'Cancelled'];
     if (!validStatuses.includes(status)) {
       return res.status(400).json({ message: `Invalid status. Must be one of: ${validStatuses.join(', ')}` });
     }
 
-    const order = await Order.findById(orderId).populate('restaurant', 'name owner');
+    const order = await Order.findById(orderId)
+      .populate('restaurant', 'name owner')
+      .populate('customer', 'name email phone');
     if (!order) return res.status(404).json({ message: 'Order not found' });
 
     if (
@@ -286,7 +331,7 @@ exports.updateOrderStatus = async (req, res) => {
       'Cancelled': 0
     };
     if (order.deliveryCoordinates) {
-      order.deliveryCoordinates.progressPercent = progressMap[status] || 50;
+      order.deliveryCoordinates.progressPercent = progressMap[status] ?? 50;
     }
 
     if (status === 'Delivered') {
@@ -298,13 +343,22 @@ exports.updateOrderStatus = async (req, res) => {
     // Emit live WebSocket update
     const io = req.app.get('io');
     if (io) {
-      io.to(`order_${orderId}`).emit('statusUpdate', {
+      const restId = order.restaurant?._id || order.restaurant;
+      const updatePayload = {
         orderId,
         status,
-        progressPercent: order.deliveryCoordinates?.progressPercent || 50,
+        paymentStatus: order.paymentStatus,
+        progressPercent: order.deliveryCoordinates?.progressPercent ?? 50,
         timeline: order.statusTimeline
+      };
+      io.to(`order_${orderId}`).emit('statusUpdate', updatePayload);
+      if (restId) {
+        io.to(`restaurant_${restId}`).emit('statusUpdate', updatePayload);
+      }
+      io.emit('allOrdersUpdate', {
+        ...order.toObject(),
+        customerName: order.customer?.name || 'Valued Customer'
       });
-      io.emit('allOrdersUpdate', order);
     }
 
     res.status(200).json(order);
@@ -314,14 +368,20 @@ exports.updateOrderStatus = async (req, res) => {
   }
 };
 
-// @desc    Cancel order (if pending)
+// @desc    Cancel order (if pending or confirmed)
 // @route   PUT /api/orders/:id/cancel
 exports.cancelOrder = async (req, res) => {
   try {
-    const order = await Order.findById(req.params.id);
+    if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+      return res.status(404).json({ message: 'Order not found' });
+    }
+    const order = await Order.findById(req.params.id)
+      .populate('restaurant', 'name owner')
+      .populate('customer', 'name email phone');
     if (!order) return res.status(404).json({ message: 'Order not found' });
 
-    if (order.customer.toString() !== req.user._id.toString() && req.user.role !== 'admin') {
+    const customerId = order.customer?._id || order.customer;
+    if (customerId.toString() !== req.user._id.toString() && req.user.role !== 'admin') {
       return res.status(403).json({ message: 'Not authorized to cancel this order' });
     }
 
@@ -330,17 +390,36 @@ exports.cancelOrder = async (req, res) => {
     }
 
     order.status = 'Cancelled';
+    if (order.deliveryCoordinates) {
+      order.deliveryCoordinates.progressPercent = 0;
+    }
     order.statusTimeline.push({
       status: 'Cancelled',
       timestamp: new Date(),
-      note: req.body.reason || 'Cancelled by customer'
+      note: req.body?.reason || 'Cancelled by customer'
     });
 
     await order.save();
 
     const io = req.app.get('io');
     if (io) {
-      io.to(`order_${order._id}`).emit('statusUpdate', { orderId: order._id, status: 'Cancelled' });
+      const restId = order.restaurant?._id || order.restaurant;
+      io.to(`order_${order._id}`).emit('statusUpdate', {
+        orderId: order._id.toString(),
+        status: 'Cancelled',
+        progressPercent: 0,
+        timeline: order.statusTimeline
+      });
+      if (restId) {
+        io.to(`restaurant_${restId}`).emit('statusUpdate', {
+          orderId: order._id.toString(),
+          status: 'Cancelled'
+        });
+      }
+      io.emit('allOrdersUpdate', {
+        ...order.toObject(),
+        customerName: order.customer?.name || 'Valued Customer'
+      });
     }
 
     res.status(200).json({ message: 'Order cancelled successfully', order });
@@ -353,14 +432,32 @@ exports.cancelOrder = async (req, res) => {
 // @route   PUT /api/orders/:id/location
 exports.updateDeliveryLocation = async (req, res) => {
   try {
-    const { lat, lng, progressPercent } = req.body;
-    const order = await Order.findById(req.params.id);
+    if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+      return res.status(404).json({ message: 'Order not found' });
+    }
+    const { lat, lng, progressPercent } = req.body || {};
+    const order = await Order.findById(req.params.id).populate('restaurant', 'owner');
     if (!order) return res.status(404).json({ message: 'Order not found' });
 
+    const isCustomer = order.customer?.toString() === req.user._id.toString();
+    const isAdmin = req.user.role === 'admin' || req.user.role === 'delivery';
+    const isOwner = req.user.role === 'restaurant_owner' &&
+      order.restaurant?.owner?.toString() === req.user._id.toString();
+
+    if (!isCustomer && !isAdmin && !isOwner) {
+      return res.status(403).json({ message: 'Not authorized to update delivery location for this order' });
+    }
+
+    const parsedLat = lat !== undefined ? Number(lat) : undefined;
+    const parsedLng = lng !== undefined ? Number(lng) : undefined;
+    const parsedProgress = progressPercent !== undefined ? Number(progressPercent) : undefined;
+
     order.deliveryCoordinates = {
-      lat: lat || (order.deliveryCoordinates ? order.deliveryCoordinates.lat : 12.9716),
-      lng: lng || (order.deliveryCoordinates ? order.deliveryCoordinates.lng : 77.5946),
-      progressPercent: progressPercent !== undefined ? progressPercent : (order.deliveryCoordinates ? order.deliveryCoordinates.progressPercent : 20)
+      lat: Number.isFinite(parsedLat) ? parsedLat : (order.deliveryCoordinates ? order.deliveryCoordinates.lat : 12.9716),
+      lng: Number.isFinite(parsedLng) ? parsedLng : (order.deliveryCoordinates ? order.deliveryCoordinates.lng : 77.5946),
+      progressPercent: Number.isFinite(parsedProgress)
+        ? Math.min(100, Math.max(0, parsedProgress))
+        : (order.deliveryCoordinates ? order.deliveryCoordinates.progressPercent : 20)
     };
 
     await order.save();
@@ -368,7 +465,7 @@ exports.updateDeliveryLocation = async (req, res) => {
     const io = req.app.get('io');
     if (io) {
       io.to(`order_${order._id}`).emit('locationUpdate', {
-        orderId: order._id,
+        orderId: order._id.toString(),
         coordinates: order.deliveryCoordinates
       });
     }

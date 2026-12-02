@@ -9,12 +9,9 @@ import {
   Search,
   Percent,
   MessageSquare,
-  Sparkles,
   ShoppingBag,
   ArrowRight,
-  Send,
-  X,
-  Heart
+  X
 } from 'lucide-react';
 import api from '../utils/api';
 import MenuItem from '../components/MenuItem';
@@ -24,7 +21,7 @@ const RestaurantDetails = () => {
   const dispatch = useDispatch();
 
   const { items, totalAmount, restaurantId: cartRestaurantId } = useSelector((state) => state.cart);
-  const { isAuthenticated, user } = useSelector((state) => state.auth);
+  const { isAuthenticated } = useSelector((state) => state.auth);
 
   const [restaurant, setRestaurant] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -45,7 +42,7 @@ const RestaurantDetails = () => {
       const response = await api.get(`/restaurants/${id}`);
       setRestaurant(response.data);
       setError('');
-    } catch (err) {
+    } catch (_err) {
       setError('Failed to load restaurant details.');
     } finally {
       setLoading(false);
@@ -124,6 +121,7 @@ const RestaurantDetails = () => {
   });
 
   const isCartFromThisRestaurant = cartRestaurantId === restaurant._id && items.length > 0;
+  const totalCartCount = items.reduce((sum, i) => sum + i.quantity, 0);
   const cuisinesText = Array.isArray(restaurant.cuisine) ? restaurant.cuisine.join(', ') : restaurant.cuisine;
 
   return (
@@ -329,7 +327,9 @@ const RestaurantDetails = () => {
               <ShoppingBag className="w-5 h-5" />
             </div>
             <div>
-              <p className="text-[11px] text-surface-400 font-bold uppercase tracking-wider">{items.length} items added</p>
+              <p className="text-[11px] text-surface-400 font-bold uppercase tracking-wider">
+                {totalCartCount} {totalCartCount === 1 ? 'item' : 'items'} added
+              </p>
               <p className="text-sm font-black text-white">₹{totalAmount} (approx)</p>
             </div>
           </div>

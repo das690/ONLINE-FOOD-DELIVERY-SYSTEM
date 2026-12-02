@@ -1,3 +1,4 @@
+const mongoose = require('mongoose');
 const Razorpay = require('razorpay');
 const crypto = require('crypto');
 const Order = require('../models/Order');
@@ -13,6 +14,43 @@ const getRazorpayInstance = () => {
   });
 };
 
+const isSimulationAllowed = (order) => {
+  if (order?.paymentMethod === 'upi') return true;
+  if (process.env.NODE_ENV !== 'production') return true;
+  const keyId = process.env.RAZORPAY_KEY_ID || '';
+  return !keyId || keyId.startsWith('rzp_test_');
+};
+
+const emitPaymentConfirmed = async (req, order) => {
+  const io = req.app.get('io');
+  if (!io) return;
+  const populatedOrder = await Order.findById(order._id)
+    .populate('restaurant', 'name imageUrl location address owner')
+    .populate('customer', 'name email phone');
+
+  io.to(`order_${order._id}`).emit('statusUpdate', {
+    orderId: order._id.toString(),
+    status: order.status,
+    paymentStatus: order.paymentStatus,
+    progressPercent: order.deliveryCoordinates?.progressPercent ?? 25,
+    timeline: order.statusTimeline
+  });
+  const restId = order.restaurant?._id || order.restaurant;
+  if (restId) {
+    io.to(`restaurant_${restId}`).emit('statusUpdate', {
+      orderId: order._id.toString(),
+      status: order.status,
+      paymentStatus: order.paymentStatus
+    });
+  }
+  if (populatedOrder) {
+    io.emit('allOrdersUpdate', {
+      ...populatedOrder.toObject(),
+      customerName: populatedOrder.customer?.name || 'Valued Customer'
+    });
+  }
+};
+
 // @desc    Get Razorpay Public Key
 // @route   GET /api/payments/key
 exports.getRazorpayKey = (req, res) => {
@@ -26,14 +64,21 @@ exports.getRazorpayKey = (req, res) => {
 // @route   POST /api/payments/create-order
 exports.createPaymentOrder = async (req, res) => {
   try {
-    const { orderId } = req.body;
+    const { orderId } = req.body || {};
     if (!orderId) {
       return res.status(400).json({ message: 'Order ID is required' });
+    }
+    if (!mongoose.Types.ObjectId.isValid(orderId)) {
+      return res.status(404).json({ message: 'Order not found' });
     }
 
     const order = await Order.findById(orderId);
     if (!order) {
       return res.status(404).json({ message: 'Order not found' });
+    }
+
+    if (order.customer.toString() !== req.user._id.toString() && req.user.role !== 'admin') {
+      return res.status(403).json({ message: 'Not authorized to initiate payment for this order' });
     }
 
     const amountInPaise = Math.round(order.totalAmount * 100);
@@ -63,12 +108,11 @@ exports.createPaymentOrder = async (req, res) => {
         key: process.env.RAZORPAY_KEY_ID
       });
     } catch (rzpErr) {
-      if (process.env.NODE_ENV === 'production') {
+      if (!isSimulationAllowed(order)) {
         console.error('Razorpay API error in production:', rzpErr.message);
         return res.status(502).json({ message: 'Payment gateway unavailable. Please try again later.' });
       }
       console.warn('Razorpay API error, falling back to simulated order:', rzpErr.message);
-      // Fallback for offline/test simulation in non-production
       const mockOrder = {
         id: `order_mock_${Date.now()}`,
         amount: amountInPaise,
@@ -101,32 +145,45 @@ exports.verifyPayment = async (req, res) => {
       razorpay_payment_id,
       razorpay_signature,
       isSimulated
-    } = req.body;
+    } = req.body || {};
+
+    if (!orderId || !mongoose.Types.ObjectId.isValid(orderId)) {
+      return res.status(404).json({ message: 'Order not found' });
+    }
 
     const order = await Order.findById(orderId);
     if (!order) {
       return res.status(404).json({ message: 'Order not found' });
     }
 
+    if (order.customer.toString() !== req.user._id.toString() && req.user.role !== 'admin') {
+      return res.status(403).json({ message: 'Not authorized to verify payment for this order' });
+    }
+
+    if (order.paymentStatus === 'Completed') {
+      return res.status(200).json({ success: true, message: 'Payment already verified' });
+    }
+
     if (isSimulated) {
-      if (process.env.NODE_ENV === 'production') {
+      if (!isSimulationAllowed(order)) {
         return res.status(403).json({ success: false, message: 'Simulated payments are disabled in production' });
       }
       order.paymentStatus = 'Completed';
       order.status = 'Confirmed';
+      if (order.deliveryCoordinates) {
+        order.deliveryCoordinates.progressPercent = 25;
+      }
       order.paymentDetails.razorpayPaymentId = razorpay_payment_id || `pay_mock_${Date.now()}`;
       order.paymentDetails.paidAt = new Date();
       order.statusTimeline.push({
         status: 'Confirmed',
         timestamp: new Date(),
-        note: 'Payment verified successfully (Simulated mode)'
+        note: order.paymentMethod === 'upi'
+          ? 'Payment verified successfully via Instant UPI'
+          : 'Payment verified successfully (Test mode)'
       });
       await order.save();
-
-      const io = req.app.get('io');
-      if (io) {
-        io.to(`order_${order._id}`).emit('statusUpdate', { orderId: order._id, status: 'Confirmed' });
-      }
+      await emitPaymentConfirmed(req, order);
 
       return res.status(200).json({ success: true, message: 'Payment verified successfully' });
     }
@@ -150,6 +207,9 @@ exports.verifyPayment = async (req, res) => {
     if (isAuthentic) {
       order.paymentStatus = 'Completed';
       order.status = 'Confirmed';
+      if (order.deliveryCoordinates) {
+        order.deliveryCoordinates.progressPercent = 25;
+      }
       order.paymentDetails.razorpayPaymentId = razorpay_payment_id;
       order.paymentDetails.paidAt = new Date();
       order.statusTimeline.push({
@@ -159,11 +219,7 @@ exports.verifyPayment = async (req, res) => {
       });
 
       await order.save();
-
-      const io = req.app.get('io');
-      if (io) {
-        io.to(`order_${order._id}`).emit('statusUpdate', { orderId: order._id, status: 'Confirmed' });
-      }
+      await emitPaymentConfirmed(req, order);
 
       return res.status(200).json({ success: true, message: 'Payment verified successfully' });
     } else {

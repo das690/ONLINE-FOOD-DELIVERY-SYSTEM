@@ -1,14 +1,32 @@
 import React, { useState, useEffect } from 'react';
-import { Bike, ShieldCheck, Navigation, Sparkles } from 'lucide-react';
+import { Bike, ShieldCheck, Navigation } from 'lucide-react';
+import api from '../utils/api';
 
 const LiveMapSimulator = ({ order, currentStatus, socket }) => {
-  const [progress, setProgress] = useState(order?.deliveryCoordinates?.progressPercent || 35);
+  const [progress, setProgress] = useState(order?.deliveryCoordinates?.progressPercent ?? 35);
 
   useEffect(() => {
-    if (order?.deliveryCoordinates?.progressPercent) {
+    if (order?.deliveryCoordinates?.progressPercent !== undefined) {
       setProgress(order.deliveryCoordinates.progressPercent);
     }
-  }, [order]);
+  }, [order?.deliveryCoordinates?.progressPercent]);
+
+  // Listen for real-time driver GPS updates via Socket.io
+  useEffect(() => {
+    if (!socket || !order?._id) return;
+
+    const handleLocationUpdate = (data) => {
+      if (data?.orderId && data.orderId.toString() !== order._id.toString()) return;
+      if (data?.coordinates?.progressPercent !== undefined) {
+        setProgress(Math.min(100, Math.max(0, Number(data.coordinates.progressPercent))));
+      }
+    };
+
+    socket.on('locationUpdate', handleLocationUpdate);
+    return () => {
+      socket.off('locationUpdate', handleLocationUpdate);
+    };
+  }, [socket, order?._id]);
 
   // Adjust progress automatically when status changes
   useEffect(() => {
@@ -21,24 +39,47 @@ const LiveMapSimulator = ({ order, currentStatus, socket }) => {
     }
   }, [currentStatus]);
 
-  // Simulated live driver movement
-  const handleSimulateStep = () => {
+  // Compute bike SVG position along the exact cubic Bezier route:
+  // M 50 160 C 130 70, 240 240, 350 100
+  const t = Math.min(1, Math.max(0, progress / 100));
+  const oneMinusT = 1 - t;
+  const bikeX =
+    oneMinusT ** 3 * 50 +
+    3 * oneMinusT ** 2 * t * 130 +
+    3 * oneMinusT * t ** 2 * 240 +
+    t ** 3 * 350;
+  const bikeY =
+    oneMinusT ** 3 * 160 +
+    3 * oneMinusT ** 2 * t * 70 +
+    3 * oneMinusT * t ** 2 * 240 +
+    t ** 3 * 100;
+
+  // Simulated live driver movement (persisted + broadcasted)
+  const handleSimulateStep = async () => {
     const nextProgress = Math.min(100, progress + 15);
+    const nextLat = Number((12.9716 + (nextProgress / 100) * 0.015).toFixed(5));
+    const nextLng = Number((77.5946 + (nextProgress / 100) * 0.018).toFixed(5));
     setProgress(nextProgress);
-    if (socket && order?._id) {
-      socket.emit('sendDriverLocation', {
-        orderId: order._id,
-        lat: 12.9716,
-        lng: 77.5946,
-        progressPercent: nextProgress
-      });
+
+    if (order?._id) {
+      try {
+        await api.put(`/orders/${order._id}/location`, {
+          lat: nextLat,
+          lng: nextLng,
+          progressPercent: nextProgress
+        });
+      } catch (_err) {
+        if (socket) {
+          socket.emit('sendDriverLocation', {
+            orderId: order._id,
+            lat: nextLat,
+            lng: nextLng,
+            progressPercent: nextProgress
+          });
+        }
+      }
     }
   };
-
-  // Compute bike SVG position along an S-curve path
-  const t = progress / 100;
-  const bikeX = 40 + t * 320;
-  const bikeY = 160 - Math.sin(t * Math.PI) * 70 + Math.sin(t * 2 * Math.PI) * 20;
 
   return (
     <div className="bg-gradient-to-br from-surface-950 via-surface-900 to-surface-950 rounded-3xl p-5 sm:p-7 text-white shadow-2xl overflow-hidden relative border border-surface-800">

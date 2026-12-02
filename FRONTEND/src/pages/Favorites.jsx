@@ -3,10 +3,10 @@ import { Link } from 'react-router-dom';
 import { useSelector } from 'react-redux';
 import api from '../utils/api';
 import RestaurantCard from '../components/RestaurantCard';
-import { Heart, ArrowLeft, UtensilsCrossed } from 'lucide-react';
+import { Heart } from 'lucide-react';
 
 const Favorites = () => {
-  const { user, isAuthenticated } = useSelector((state) => state.auth);
+  const { isAuthenticated, favorites } = useSelector((state) => state.auth);
   const [favoriteRestaurants, setFavoriteRestaurants] = useState([]);
   const [loading, setLoading] = useState(true);
 
@@ -31,6 +31,8 @@ const Favorites = () => {
     }
   }, [isAuthenticated]);
 
+  const visibleFavorites = favoriteRestaurants.filter((r) => favorites.includes(r._id));
+
   return (
     <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-8 pb-32">
       <div className="flex items-center space-x-2 text-rose-500 mb-2">
@@ -46,8 +48,8 @@ const Favorites = () => {
           <div className="w-10 h-10 border-4 border-brand-500 border-t-transparent rounded-full animate-spin mx-auto mb-3"></div>
           <p className="text-xs text-surface-500 font-bold">Loading favorites...</p>
         </div>
-      ) : favoriteRestaurants.length === 0 ? (
-        <div className="bg-white rounded-3xl p-8 sm:p-12 text-center border border-surface-200 shadow-xs max-w-md mx-auto my-12">
+      ) : visibleFavorites.length === 0 ? (
+        <div className="bg-white rounded-3xl p-8 sm:p-12 text-center border border-surface-200 shadow-sm max-w-md mx-auto my-12">
           <div className="w-16 h-16 rounded-3xl bg-rose-50 text-rose-500 flex items-center justify-center mx-auto mb-4">
             <Heart className="w-8 h-8" />
           </div>
@@ -64,7 +66,7 @@ const Favorites = () => {
         </div>
       ) : (
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-5 sm:gap-6">
-          {favoriteRestaurants.map((restaurant) => (
+          {visibleFavorites.map((restaurant) => (
             <RestaurantCard key={restaurant._id} restaurant={restaurant} />
           ))}
         </div>

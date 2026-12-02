@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { useSelector } from 'react-redux';
-import { Search, MapPin, Sparkles, Flame, Clock, Award, X, Utensils, Zap, TrendingUp } from 'lucide-react';
+import { Search, Sparkles, Clock, Award, X, TrendingUp } from 'lucide-react';
 import api from '../utils/api';
 import RestaurantCard from '../components/RestaurantCard';
 import CategoryBar from '../components/CategoryBar';
@@ -95,7 +95,7 @@ const Home = () => {
           {/* Location Badge */}
           <div className="inline-flex items-center space-x-2 bg-white/20 backdrop-blur-md px-3.5 py-1.5 rounded-full text-xs font-black uppercase tracking-wider text-amber-100 mb-4 border border-white/20">
             <Sparkles className="w-3.5 h-3.5 text-amber-200" />
-            <span>Delivering across {selectedCity}</span>
+            <span>Delivering across {selectedCity === 'All' ? 'All Cities' : selectedCity}</span>
             <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-ping"></span>
           </div>
 
@@ -183,7 +183,7 @@ const Home = () => {
 
       {/* Promotional Value Banners */}
       <div className="grid grid-cols-1 md:grid-cols-3 gap-4 sm:gap-6 mb-12">
-        <div className="rounded-3xl p-5 sm:p-6 bg-gradient-to-r from-brand-50 to-amber-50 dark:from-stone-900 dark:to-stone-850 border border-brand-200/60 dark:border-stone-800 shadow-xs flex items-center space-x-4 hover:shadow-md transition">
+        <div className="rounded-3xl p-5 sm:p-6 bg-gradient-to-r from-brand-50 to-amber-50 dark:from-stone-900 dark:to-stone-800 border border-brand-200/60 dark:border-stone-800 shadow-sm flex items-center space-x-4 hover:shadow-md transition">
           <div className="w-[3.25rem] h-[3.25rem] rounded-2xl bg-gradient-to-tr from-brand-600 to-amber-500 text-white flex items-center justify-center font-black text-xl shadow-md shrink-0">
             %
           </div>
@@ -194,7 +194,7 @@ const Home = () => {
           </div>
         </div>
 
-        <div className="rounded-3xl p-5 sm:p-6 bg-gradient-to-r from-emerald-50 to-teal-50 dark:from-stone-900 dark:to-stone-850 border border-emerald-200/60 dark:border-stone-800 shadow-xs flex items-center space-x-4 hover:shadow-md transition">
+        <div className="rounded-3xl p-5 sm:p-6 bg-gradient-to-r from-emerald-50 to-teal-50 dark:from-stone-900 dark:to-stone-800 border border-emerald-200/60 dark:border-stone-800 shadow-sm flex items-center space-x-4 hover:shadow-md transition">
           <div className="w-[3.25rem] h-[3.25rem] rounded-2xl bg-gradient-to-tr from-emerald-600 to-teal-500 text-white flex items-center justify-center font-black shadow-md shrink-0">
             <Clock className="w-6 h-6" />
           </div>
@@ -205,7 +205,7 @@ const Home = () => {
           </div>
         </div>
 
-        <div className="rounded-3xl p-5 sm:p-6 bg-gradient-to-r from-purple-50 to-pink-50 dark:from-stone-900 dark:to-stone-850 border border-purple-200/60 dark:border-stone-800 shadow-xs flex items-center space-x-4 hover:shadow-md transition">
+        <div className="rounded-3xl p-5 sm:p-6 bg-gradient-to-r from-purple-50 to-pink-50 dark:from-stone-900 dark:to-stone-800 border border-purple-200/60 dark:border-stone-800 shadow-sm flex items-center space-x-4 hover:shadow-md transition">
           <div className="w-[3.25rem] h-[3.25rem] rounded-2xl bg-gradient-to-tr from-purple-600 to-pink-500 text-white flex items-center justify-center font-black shadow-md shrink-0">
             <Award className="w-6 h-6" />
           </div>
@@ -271,7 +271,7 @@ const Home = () => {
           </div>
           <h3 className="text-xl font-black text-surface-900 mb-1">No restaurants found</h3>
           <p className="text-surface-500 text-xs sm:text-sm mb-6 leading-relaxed">
-            We couldn't find any match for your search criteria in {selectedCity}. Try modifying or clearing your filters.
+            We couldn't find any match for your search criteria in {selectedCity === 'All' ? 'any city' : selectedCity}. Try modifying or clearing your filters.
           </p>
           <button
             type="button"

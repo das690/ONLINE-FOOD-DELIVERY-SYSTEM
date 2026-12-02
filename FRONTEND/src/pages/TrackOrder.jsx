@@ -82,12 +82,29 @@ const TrackOrder = () => {
     const socketInstance = getSocket();
     setSocket(socketInstance);
 
-    socketInstance.emit('joinOrderRoom', orderId);
+    const joinRoom = () => {
+      socketInstance.emit('joinOrderRoom', orderId);
+    };
+
+    if (socketInstance.connected) {
+      joinRoom();
+    }
+    socketInstance.on('connect', joinRoom);
 
     const handleStatusUpdate = (data) => {
-      if (data.status) {
+      if (data?.orderId && data.orderId.toString() !== orderId) return;
+      if (data?.status) {
         setCurrentStatus(data.status);
-        setOrder((prev) => (prev ? { ...prev, status: data.status } : prev));
+        setOrder((prev) =>
+          prev
+            ? {
+                ...prev,
+                status: data.status,
+                paymentStatus: data.paymentStatus || (data.status === 'Delivered' ? 'Completed' : prev.paymentStatus),
+                statusTimeline: data.timeline || prev.statusTimeline
+              }
+            : prev
+        );
         dispatch(addToast({
           message: `Order #${orderId.slice(-6).toUpperCase()} is now ${data.status}! 🛵`,
           type: data.status === 'Delivered' ? 'success' : 'info'
@@ -98,6 +115,7 @@ const TrackOrder = () => {
     socketInstance.on('statusUpdate', handleStatusUpdate);
 
     return () => {
+      socketInstance.off('connect', joinRoom);
       socketInstance.off('statusUpdate', handleStatusUpdate);
       socketInstance.emit('leaveOrderRoom', orderId);
     };
@@ -197,8 +215,20 @@ const TrackOrder = () => {
 
           <div className="text-left sm:text-right">
             <span className="text-2xl font-black text-surface-900">₹{order.totalAmount}</span>
-            <span className="block text-xs font-extrabold text-emerald-600 uppercase mt-0.5">
-              {order.paymentMethod === 'cod' ? 'Cash on Delivery' : 'Paid Online'}
+            <span className={`block text-xs font-extrabold uppercase mt-0.5 ${
+              order.paymentStatus === 'Failed'
+                ? 'text-rose-600'
+                : order.paymentStatus === 'Pending' && order.paymentMethod !== 'cod'
+                ? 'text-amber-600'
+                : 'text-emerald-600'
+            }`}>
+              {order.paymentMethod === 'cod'
+                ? (order.paymentStatus === 'Completed' ? 'Cash on Delivery (Paid)' : 'Cash on Delivery')
+                : order.paymentStatus === 'Completed'
+                ? 'Paid Online'
+                : order.paymentStatus === 'Failed'
+                ? 'Payment Failed'
+                : 'Payment Pending'}
             </span>
           </div>
         </div>

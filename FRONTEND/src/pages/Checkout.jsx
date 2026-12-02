@@ -23,7 +23,8 @@ const Checkout = () => {
   const navigate = useNavigate();
   const location = useLocation();
 
-  const specialInstructions = location.state?.specialInstructions || '';
+  const specialInstructionsFromCart = useSelector((state) => state.cart.specialInstructions);
+  const specialInstructions = specialInstructionsFromCart || location.state?.specialInstructions || '';
 
   const { items, restaurantId, restaurantName, subtotal, deliveryFee, tax, discount, tip, deliveryPreferences, totalAmount, appliedCoupon } = useSelector(
     (state) => state.cart
@@ -33,7 +34,7 @@ const Checkout = () => {
   // Address state
   const [savedAddressesList, setSavedAddressesList] = useState(user?.savedAddresses || []);
   const [selectedAddressIndex, setSelectedAddressIndex] = useState(0);
-  const [showNewAddressForm, setShowNewAddressForm] = useState(false);
+  const [showNewAddressForm, setShowNewAddressForm] = useState(!(user?.savedAddresses?.length > 0));
   const [newAddress, setNewAddress] = useState({
     label: 'Home',
     street: '',
@@ -45,6 +46,7 @@ const Checkout = () => {
 
   // Payment method: 'razorpay' | 'cod' | 'upi'
   const [paymentMethod, setPaymentMethod] = useState('razorpay');
+  const [pendingOrderId, setPendingOrderId] = useState(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
 
@@ -56,6 +58,9 @@ const Checkout = () => {
         if (response.data?.savedAddresses) {
           setSavedAddressesList(response.data.savedAddresses);
           dispatch(setSavedAddresses(response.data.savedAddresses));
+          if (response.data.savedAddresses.length > 0) {
+            setShowNewAddressForm(false);
+          }
         }
       } catch (e) {
         console.error('Failed to load addresses', e);
@@ -90,9 +95,9 @@ const Checkout = () => {
 
     // Determine delivery address
     let activeAddress;
-    if (savedAddressesList.length > 0 && selectedAddressIndex >= 0) {
+    if (savedAddressesList.length > 0 && selectedAddressIndex >= 0 && savedAddressesList[selectedAddressIndex]) {
       activeAddress = savedAddressesList[selectedAddressIndex];
-    } else if (newAddress.street) {
+    } else if (newAddress.street && newAddress.city) {
       activeAddress = newAddress;
     } else {
       setError('Please add or select a delivery address');
@@ -100,125 +105,130 @@ const Checkout = () => {
     }
 
     setLoading(true);
+    let keepLoading = false;
 
     try {
-      const orderPayload = {
-        restaurantId,
-        items: items.map(i => ({
-          _id: i._id,
-          name: i.name,
-          quantity: i.quantity,
-          price: i.price,
-          isVeg: i.isVeg,
-          image: i.image
-        })),
-        deliveryAddress: activeAddress,
-        paymentMethod,
-        couponCode: appliedCoupon?.code || '',
-        specialInstructions,
-        tip: Number(tip || 0),
-        deliveryPreferences: deliveryPreferences || {}
-      };
+      let targetOrderId = pendingOrderId;
+      if (!targetOrderId) {
+        const orderPayload = {
+          restaurantId,
+          items: items.map(i => ({
+            _id: i._id,
+            name: i.name,
+            quantity: i.quantity,
+            price: i.price,
+            isVeg: i.isVeg,
+            image: i.image
+          })),
+          deliveryAddress: activeAddress,
+          paymentMethod,
+          couponCode: appliedCoupon?.code || '',
+          specialInstructions,
+          tip: Number(tip || 0),
+          deliveryPreferences: deliveryPreferences || {}
+        };
 
-      const orderRes = await api.post('/orders', orderPayload);
-      const createdOrder = orderRes.data;
+        const orderRes = await api.post('/orders', orderPayload);
+        targetOrderId = orderRes.data._id;
+        setPendingOrderId(targetOrderId);
+      }
 
       // 2. Process Payment based on method
       if (paymentMethod === 'cod') {
         triggerCelebration();
         dispatch(clearCart());
-        navigate(`/track/${createdOrder._id}`);
+        navigate(`/track/${targetOrderId}`);
         return;
       }
 
       if (paymentMethod === 'upi') {
         await api.post('/payments/verify', {
-          orderId: createdOrder._id,
+          orderId: targetOrderId,
           isSimulated: true,
           razorpay_payment_id: `pay_upi_${Date.now()}`
         });
 
         triggerCelebration();
         dispatch(clearCart());
-        navigate(`/track/${createdOrder._id}`);
+        navigate(`/track/${targetOrderId}`);
         return;
       }
 
       // Razorpay Online Flow
-      try {
-        const paymentRes = await api.post('/payments/create-order', {
-          orderId: createdOrder._id
-        });
+      const paymentRes = await api.post('/payments/create-order', {
+        orderId: targetOrderId
+      });
 
-        const { order: rzpOrder, key, isSimulated } = paymentRes.data;
+      const { order: rzpOrder, key, isSimulated } = paymentRes.data;
 
-        if (isSimulated || typeof window.Razorpay === 'undefined' || !key) {
-          await api.post('/payments/verify', {
-            orderId: createdOrder._id,
-            isSimulated: true,
-            razorpay_payment_id: `pay_test_${Date.now()}`
-          });
-
-          triggerCelebration();
-          dispatch(clearCart());
-          navigate(`/track/${createdOrder._id}`);
-          return;
-        }
-
-        const options = {
-          key,
-          amount: rzpOrder.amount,
-          currency: rzpOrder.currency,
-          name: 'FoodExpress Delivery',
-          description: `Order from ${restaurantName || 'Restaurant'}`,
-          order_id: rzpOrder.id,
-          prefill: {
-            name: user?.name || '',
-            email: user?.email || '',
-            contact: user?.phone || ''
-          },
-          theme: {
-            color: '#f97316'
-          },
-          handler: async function (response) {
-            try {
-              await api.post('/payments/verify', {
-                orderId: createdOrder._id,
-                razorpay_order_id: response.razorpay_order_id,
-                razorpay_payment_id: response.razorpay_payment_id,
-                razorpay_signature: response.razorpay_signature
-              });
-
-              triggerCelebration();
-              dispatch(clearCart());
-              navigate(`/track/${createdOrder._id}`);
-            } catch (vErr) {
-              setError('Payment verification failed on server.');
-            }
-          }
-        };
-
-        const rzpWindow = new window.Razorpay(options);
-        rzpWindow.on('payment.failed', function (res) {
-          setError(`Payment failed: ${res.error.description}`);
-        });
-        rzpWindow.open();
-      } catch (payErr) {
-        console.warn('Razorpay popup unavailable, verifying test payment:', payErr);
+      if (isSimulated || typeof window.Razorpay === 'undefined' || !key) {
         await api.post('/payments/verify', {
-          orderId: createdOrder._id,
-          isSimulated: true
+          orderId: targetOrderId,
+          isSimulated: true,
+          razorpay_payment_id: `pay_test_${Date.now()}`
         });
 
         triggerCelebration();
         dispatch(clearCart());
-        navigate(`/track/${createdOrder._id}`);
+        navigate(`/track/${targetOrderId}`);
+        return;
       }
+
+      keepLoading = true;
+      const options = {
+        key,
+        amount: rzpOrder.amount,
+        currency: rzpOrder.currency,
+        name: 'FoodExpress Delivery',
+        description: `Order from ${restaurantName || 'Restaurant'}`,
+        order_id: rzpOrder.id,
+        prefill: {
+          name: user?.name || '',
+          email: user?.email || '',
+          contact: user?.phone || ''
+        },
+        theme: {
+          color: '#f97316'
+        },
+        modal: {
+          ondismiss: () => {
+            setError('Payment window closed. You can retry payment or switch to Cash on Delivery / UPI.');
+            setLoading(false);
+          }
+        },
+        handler: async function (response) {
+          try {
+            await api.post('/payments/verify', {
+              orderId: targetOrderId,
+              razorpay_order_id: response.razorpay_order_id,
+              razorpay_payment_id: response.razorpay_payment_id,
+              razorpay_signature: response.razorpay_signature
+            });
+
+            triggerCelebration();
+            dispatch(clearCart());
+            navigate(`/track/${targetOrderId}`);
+          } catch (_vErr) {
+            setError('Payment verification failed on server.');
+          } finally {
+            setLoading(false);
+          }
+        }
+      };
+
+      const rzpWindow = new window.Razorpay(options);
+      rzpWindow.on('payment.failed', function (res) {
+        setError(`Payment failed: ${res.error?.description || 'Please try again'}`);
+        setLoading(false);
+      });
+      rzpWindow.open();
     } catch (err) {
       console.error('Order placement failed:', err);
       setError(err.response?.data?.message || 'Failed to place order. Please try again.');
     } finally {
-      setLoading(false);
+      if (!keepLoading) {
+        setLoading(false);
+      }
     }
   };
 
@@ -229,7 +239,7 @@ const Checkout = () => {
         spread: 70,
         origin: { y: 0.6 }
       });
-    } catch (e) {
+    } catch (_e) {
       // Ignore
     }
   };

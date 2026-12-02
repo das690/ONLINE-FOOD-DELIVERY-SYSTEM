@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { UtensilsCrossed, ShieldCheck, Clock, MapPin, Send, Heart, Sparkles, CheckCircle2 } from 'lucide-react';
+import { UtensilsCrossed, ShieldCheck, Clock, Send, Sparkles, CheckCircle2 } from 'lucide-react';
 import { Link } from 'react-router-dom';
 
 const Footer = () => {
@@ -26,7 +26,7 @@ const Footer = () => {
 
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 relative z-10">
         {/* Top Newsletter & Offer Card */}
-        <div className="bg-gradient-to-r from-surface-900 to-surface-850 rounded-3xl p-6 sm:p-8 border border-surface-800 shadow-2xl mb-12 flex flex-col md:flex-row items-center justify-between gap-6">
+        <div className="bg-gradient-to-r from-surface-900 to-surface-800 rounded-3xl p-6 sm:p-8 border border-surface-800 shadow-2xl mb-12 flex flex-col md:flex-row items-center justify-between gap-6">
           <div className="space-y-1 text-center md:text-left">
             <div className="inline-flex items-center space-x-1.5 text-xs font-black uppercase tracking-wider text-brand-400 bg-brand-500/10 px-3 py-1 rounded-full mb-1">
               <Sparkles className="w-3.5 h-3.5" />

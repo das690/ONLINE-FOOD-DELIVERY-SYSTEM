@@ -1,3 +1,4 @@
+const mongoose = require('mongoose');
 const Review = require('../models/Review');
 const Restaurant = require('../models/Restaurant');
 
@@ -5,10 +6,15 @@ const Restaurant = require('../models/Restaurant');
 // @route   POST /api/reviews
 exports.addReview = async (req, res) => {
   try {
-    const { restaurantId, rating, comment } = req.body;
+    const { restaurantId, rating, comment } = req.body || {};
+    const parsedRating = Number(rating);
 
-    if (!restaurantId || !rating || !comment) {
+    if (!restaurantId || !comment || !Number.isFinite(parsedRating) || parsedRating < 1 || parsedRating > 5) {
       return res.status(400).json({ message: 'Restaurant, rating (1-5), and comment are required' });
+    }
+
+    if (!mongoose.Types.ObjectId.isValid(restaurantId)) {
+      return res.status(404).json({ message: 'Restaurant not found' });
     }
 
     const restaurant = await Restaurant.findById(restaurantId);
@@ -29,8 +35,8 @@ exports.addReview = async (req, res) => {
       user: req.user._id,
       userName: req.user.name,
       restaurant: restaurantId,
-      rating: Number(rating),
-      comment: comment.trim()
+      rating: parsedRating,
+      comment: String(comment).trim()
     });
 
     await review.save();
@@ -53,6 +59,10 @@ exports.addReview = async (req, res) => {
 // @route   GET /api/reviews/:restaurantId
 exports.getReviewsByRestaurant = async (req, res) => {
   try {
+    if (!mongoose.Types.ObjectId.isValid(req.params.restaurantId)) {
+      return res.status(404).json({ message: 'Restaurant not found' });
+    }
+
     const reviews = await Review.find({ restaurant: req.params.restaurantId })
       .populate('user', 'name avatar')
       .sort({ createdAt: -1 });

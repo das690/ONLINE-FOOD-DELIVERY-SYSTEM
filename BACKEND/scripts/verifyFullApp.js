@@ -1,16 +1,18 @@
 const http = require('http');
+const Order = require('../models/Order');
 
 const runTests = async () => {
-  // Start server in background
-  const serverProcess = require('../server.js');
-  // Wait 2 seconds for server and DB to connect
-  await new Promise(r => setTimeout(r, 2000));
+  const testPort = process.env.TEST_PORT || '5051';
+  process.env.PORT = testPort;
 
-  console.log('Testing FoodExpress API Endpoints...');
+  // Start server in background
+  require('../server.js');
+
+  const baseUrl = `http://localhost:${testPort}`;
 
   const request = (path, method = 'GET', data = null, headers = {}) => {
     return new Promise((resolve, reject) => {
-      const url = new URL(path, 'http://localhost:5000');
+      const url = new URL(path, baseUrl);
       const reqHeaders = { 'Content-Type': 'application/json', ...headers };
 
       const req = http.request(url, { method, headers: reqHeaders }, (res) => {
@@ -31,40 +33,90 @@ const runTests = async () => {
     });
   };
 
+  // Poll health endpoint until MongoDB + Express are listening (up to 25s)
+  const waitForServer = async () => {
+    const deadline = Date.now() + 25000;
+    while (Date.now() < deadline) {
+      try {
+        const res = await request('/api/health');
+        if (res.status === 200) return;
+      } catch (e) {
+        // Server not listening yet
+      }
+      await new Promise(r => setTimeout(r, 500));
+    }
+    throw new Error('Server failed to start within 25 seconds');
+  };
+
+  let allPassed = true;
+  const check = (label, condition, detail = '') => {
+    if (!condition) allPassed = false;
+    console.log(label, condition ? '✅ PASSED' : '❌ FAILED', detail);
+  };
+
+  let placedOrderId = null;
+
   try {
+    await waitForServer();
+    console.log('Testing FoodExpress API Endpoints...');
+
     // 1. Health check
     const health = await request('/api/health');
-    console.log('1. Health Check:', health.status === 200 ? '✅ PASSED' : '❌ FAILED', health.data?.status);
+    check('1. Health Check:', health.status === 200, health.data?.status || '');
 
     // 2. Fetch restaurants
     const restaurants = await request('/api/restaurants');
-    console.log('2. Fetch Restaurants:', restaurants.status === 200 && restaurants.data.length >= 8 ? '✅ PASSED' : '❌ FAILED', `Count: ${restaurants.data?.length}`);
+    check(
+      '2. Fetch Restaurants:',
+      restaurants.status === 200 && Array.isArray(restaurants.data) && restaurants.data.length >= 8,
+      `Count: ${restaurants.data?.length}`
+    );
 
     // 3. Fetch single restaurant
     const sampleId = restaurants.data[0]._id;
     const singleRest = await request(`/api/restaurants/${sampleId}`);
-    console.log('3. Single Restaurant & Menu:', singleRest.status === 200 && singleRest.data.menu?.length > 0 ? '✅ PASSED' : '❌ FAILED', `Menu items: ${singleRest.data.menu?.length}`);
+    check(
+      '3. Single Restaurant & Menu:',
+      singleRest.status === 200 && singleRest.data.menu?.length > 0,
+      `Menu items: ${singleRest.data.menu?.length}`
+    );
 
     // 4. Fetch coupons
     const coupons = await request('/api/coupons');
-    console.log('4. Fetch Coupons:', coupons.status === 200 && coupons.data.length >= 4 ? '✅ PASSED' : '❌ FAILED', `Coupons: ${coupons.data.map(c => c.code).join(', ')}`);
+    check(
+      '4. Fetch Coupons:',
+      coupons.status === 200 && Array.isArray(coupons.data) && coupons.data.length >= 4,
+      `Coupons: ${Array.isArray(coupons.data) ? coupons.data.map(c => c.code).join(', ') : ''}`
+    );
 
     // 5. Test Demo Customer Login
     const customerLogin = await request('/api/auth/demo-login', 'POST', { role: 'customer' });
-    console.log('5. Demo Customer Login:', customerLogin.status === 200 && customerLogin.data.token ? '✅ PASSED' : '❌ FAILED', customerLogin.data?.user?.name);
+    check(
+      '5. Demo Customer Login:',
+      customerLogin.status === 200 && Boolean(customerLogin.data?.token),
+      customerLogin.data?.user?.name || ''
+    );
     const customerToken = customerLogin.data.token;
 
     // 6. Test Demo Owner Login
     const ownerLogin = await request('/api/auth/demo-login', 'POST', { role: 'restaurant_owner' });
-    console.log('6. Demo Owner Login:', ownerLogin.status === 200 && ownerLogin.data.token ? '✅ PASSED' : '❌ FAILED', ownerLogin.data?.user?.name);
+    check(
+      '6. Demo Owner Login:',
+      ownerLogin.status === 200 && Boolean(ownerLogin.data?.token),
+      ownerLogin.data?.user?.name || ''
+    );
 
     // 7. Test Demo Admin Login
     const adminLogin = await request('/api/auth/demo-login', 'POST', { role: 'admin' });
-    console.log('7. Demo Admin Login:', adminLogin.status === 200 && adminLogin.data.token ? '✅ PASSED' : '❌ FAILED', adminLogin.data?.user?.name);
+    check(
+      '7. Demo Admin Login:',
+      adminLogin.status === 200 && Boolean(adminLogin.data?.token),
+      adminLogin.data?.user?.name || ''
+    );
 
     // 8. Test Protected Profile Route
     const profile = await request('/api/auth/me', 'GET', null, { Authorization: `Bearer ${customerToken}` });
-    console.log('8. Authenticated Profile:', profile.status === 200 ? '✅ PASSED' : '❌ FAILED', profile.data?.email);
+    check('8. Authenticated Profile:', profile.status === 200, profile.data?.email || '');
 
     // 9. Test Order Placement with Server-side Recalculation & Coupon Application
     const sampleItem = singleRest.data.menu[0];
@@ -73,7 +125,7 @@ const runTests = async () => {
       items: [{
         _id: sampleItem._id,
         name: sampleItem.name,
-        price: sampleItem.price,
+        price: 1, // Tampered price on client should be ignored by server
         quantity: 2,
         isVeg: sampleItem.isVeg
       }],
@@ -83,17 +135,37 @@ const runTests = async () => {
     };
 
     const placeOrder = await request('/api/orders', 'POST', orderPayload, { Authorization: `Bearer ${customerToken}` });
-    console.log('9. Place Order with Coupon & Recalculation:', placeOrder.status === 201 ? '✅ PASSED' : '❌ FAILED', `Total: ₹${placeOrder.data?.totalAmount}, Status: ${placeOrder.data?.status}`);
+    placedOrderId = placeOrder.data?._id;
+    const expectedSubtotal = sampleItem.price * 2;
+    check(
+      '9. Place Order with Coupon & Recalculation:',
+      placeOrder.status === 201 && placeOrder.data?.subtotal === expectedSubtotal,
+      `Total: ₹${placeOrder.data?.totalAmount}, Status: ${placeOrder.data?.status}`
+    );
 
     // 10. Test Get Order by ID
-    const placedOrderId = placeOrder.data._id;
     const fetchOrder = await request(`/api/orders/${placedOrderId}`, 'GET', null, { Authorization: `Bearer ${customerToken}` });
-    console.log('10. Order Tracking Endpoint:', fetchOrder.status === 200 && fetchOrder.data?._id === placedOrderId ? '✅ PASSED' : '❌ FAILED');
+    check(
+      '10. Order Tracking Endpoint:',
+      fetchOrder.status === 200 && fetchOrder.data?._id === placedOrderId
+    );
+
+    if (placedOrderId) {
+      await Order.findByIdAndDelete(placedOrderId).catch(() => {});
+    }
+
+    if (!allPassed) {
+      console.error('\n❌ SOME BACKEND INTEGRATION TESTS FAILED!\n');
+      process.exit(1);
+    }
 
     console.log('\n🎉 ALL 10 BACKEND INTEGRATION TESTS PASSED PERFECTLY!\n');
     process.exit(0);
   } catch (err) {
     console.error('Test execution error:', err);
+    if (placedOrderId) {
+      await Order.findByIdAndDelete(placedOrderId).catch(() => {});
+    }
     process.exit(1);
   }
 };

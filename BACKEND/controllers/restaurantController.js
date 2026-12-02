@@ -1,7 +1,15 @@
+const mongoose = require('mongoose');
 const Restaurant = require('../models/Restaurant');
 const Review = require('../models/Review');
 
 const escapeRegex = (str = '') => String(str).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+const canManageRestaurant = (restaurant, user) =>
+  user?.role === 'admin' ||
+  (Boolean(restaurant?.owner) && restaurant.owner.toString() === user?._id?.toString());
+const parseDeliveryMinutes = (deliveryTime = '') => {
+  const match = String(deliveryTime).match(/\d+/);
+  return match ? parseInt(match[0], 10) : 30;
+};
 
 // @desc    Get all restaurants with filters, search, sort
 // @route   GET /api/restaurants
@@ -33,8 +41,24 @@ exports.getRestaurants = async (req, res) => {
     }
 
     if (isVeg === 'true') {
-      // Find restaurants where at least some items are pure veg or cuisine includes Veg
-      query['menu.isVeg'] = true;
+      // Match pure veg restaurants (tagged Pure Veg or menu contains veg items and no non-veg items)
+      const vegFilter = {
+        $or: [
+          { cuisine: { $regex: /pure\s*veg/i } },
+          {
+            menu: {
+              $elemMatch: { isVeg: true },
+              $not: { $elemMatch: { isVeg: false } }
+            }
+          }
+        ]
+      };
+      if (query.$or) {
+        query.$and = [{ $or: query.$or }, vegFilter];
+        delete query.$or;
+      } else {
+        query.$or = vegFilter.$or;
+      }
     }
 
     let sortOption = { rating: -1 };
@@ -48,7 +72,12 @@ exports.getRestaurants = async (req, res) => {
       sortOption = { rating: -1 };
     }
 
-    const restaurants = await Restaurant.find(query).sort(sortOption);
+    let restaurants = await Restaurant.find(query).sort(sortOption);
+    if (sort === 'delivery_asc') {
+      restaurants = restaurants.sort(
+        (a, b) => parseDeliveryMinutes(a.deliveryTime) - parseDeliveryMinutes(b.deliveryTime)
+      );
+    }
 
     res.status(200).json(restaurants);
   } catch (error) {
@@ -73,6 +102,9 @@ exports.getRestaurantMeta = async (req, res) => {
 // @route   GET /api/restaurants/:id
 exports.getRestaurantById = async (req, res) => {
   try {
+    if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+      return res.status(404).json({ message: 'Restaurant not found' });
+    }
     const restaurant = await Restaurant.findById(req.params.id);
     if (!restaurant) {
       return res.status(404).json({ message: 'Restaurant not found' });
@@ -111,7 +143,7 @@ exports.createRestaurant = async (req, res) => {
       hoursOfOperation,
       imageUrl,
       menu
-    } = req.body;
+    } = req.body || {};
 
     if (!name || !location) {
       return res.status(400).json({ message: 'Name and location are required' });
@@ -145,22 +177,26 @@ exports.createRestaurant = async (req, res) => {
 // @route   PUT /api/restaurants/:id
 exports.updateRestaurant = async (req, res) => {
   try {
+    if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+      return res.status(404).json({ message: 'Restaurant not found' });
+    }
     const restaurant = await Restaurant.findById(req.params.id);
     if (!restaurant) return res.status(404).json({ message: 'Restaurant not found' });
 
     // Authorization: owner or admin
-    if (restaurant.owner && restaurant.owner.toString() !== req.user._id.toString() && req.user.role !== 'admin') {
+    if (!canManageRestaurant(restaurant, req.user)) {
       return res.status(403).json({ message: 'You do not have permission to edit this restaurant' });
     }
 
+    const body = req.body || {};
     const allowedFields = [
       'name', 'description', 'location', 'address', 'cuisine',
       'deliveryTime', 'minimumOrder', 'priceForTwo', 'discountText',
       'hoursOfOperation', 'imageUrl', 'isOpen'
     ];
     for (const field of allowedFields) {
-      if (req.body[field] !== undefined) {
-        restaurant[field] = req.body[field];
+      if (body[field] !== undefined) {
+        restaurant[field] = body[field];
       }
     }
     const updated = await restaurant.save();
@@ -174,10 +210,13 @@ exports.updateRestaurant = async (req, res) => {
 // @route   DELETE /api/restaurants/:id
 exports.deleteRestaurant = async (req, res) => {
   try {
+    if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+      return res.status(404).json({ message: 'Restaurant not found' });
+    }
     const restaurant = await Restaurant.findById(req.params.id);
     if (!restaurant) return res.status(404).json({ message: 'Restaurant not found' });
 
-    if (restaurant.owner && restaurant.owner.toString() !== req.user._id.toString() && req.user.role !== 'admin') {
+    if (!canManageRestaurant(restaurant, req.user)) {
       return res.status(403).json({ message: 'Not authorized to delete this restaurant' });
     }
 
@@ -192,22 +231,26 @@ exports.deleteRestaurant = async (req, res) => {
 // @route   POST /api/restaurants/:id/menu
 exports.addMenuItem = async (req, res) => {
   try {
+    if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+      return res.status(404).json({ message: 'Restaurant not found' });
+    }
     const restaurant = await Restaurant.findById(req.params.id);
     if (!restaurant) return res.status(404).json({ message: 'Restaurant not found' });
 
-    if (restaurant.owner && restaurant.owner.toString() !== req.user._id.toString() && req.user.role !== 'admin') {
+    if (!canManageRestaurant(restaurant, req.user)) {
       return res.status(403).json({ message: 'Not authorized to edit this restaurant menu' });
     }
 
-    const { name, description, price, category, nutritionalInfo, image, isVeg, isBestseller } = req.body;
-    if (!name || price === undefined) {
-      return res.status(400).json({ message: 'Item name and price are required' });
+    const { name, description, price, category, nutritionalInfo, image, isVeg, isBestseller } = req.body || {};
+    const parsedPrice = Number(price);
+    if (!name || price === undefined || !Number.isFinite(parsedPrice) || parsedPrice < 0) {
+      return res.status(400).json({ message: 'Valid item name and non-negative price are required' });
     }
 
     restaurant.menu.push({
-      name: name.trim(),
+      name: String(name).trim(),
       description: description || '',
-      price: Number(price),
+      price: parsedPrice,
       category: category || 'Main Course',
       nutritionalInfo: nutritionalInfo || '',
       image: image || 'https://images.unsplash.com/photo-1546069901-ba9599a7e63c?w=400',
@@ -226,23 +269,34 @@ exports.addMenuItem = async (req, res) => {
 // @route   PUT /api/restaurants/:id/menu/:itemId
 exports.updateMenuItem = async (req, res) => {
   try {
+    if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+      return res.status(404).json({ message: 'Restaurant not found' });
+    }
     const restaurant = await Restaurant.findById(req.params.id);
     if (!restaurant) return res.status(404).json({ message: 'Restaurant not found' });
 
-    if (restaurant.owner && restaurant.owner.toString() !== req.user._id.toString() && req.user.role !== 'admin') {
+    if (!canManageRestaurant(restaurant, req.user)) {
       return res.status(403).json({ message: 'Not authorized' });
     }
 
     const item = restaurant.menu.id(req.params.itemId);
     if (!item) return res.status(404).json({ message: 'Menu item not found' });
 
+    const body = req.body || {};
+    if (body.price !== undefined) {
+      const parsedPrice = Number(body.price);
+      if (!Number.isFinite(parsedPrice) || parsedPrice < 0) {
+        return res.status(400).json({ message: 'Price must be a valid non-negative number' });
+      }
+    }
+
     const allowedItemFields = [
       'name', 'description', 'price', 'category',
       'nutritionalInfo', 'image', 'isVeg', 'isBestseller', 'isAvailable'
     ];
     for (const field of allowedItemFields) {
-      if (req.body[field] !== undefined) {
-        item[field] = field === 'price' ? Number(req.body[field]) : req.body[field];
+      if (body[field] !== undefined) {
+        item[field] = field === 'price' ? Number(body[field]) : body[field];
       }
     }
     await restaurant.save();
@@ -257,10 +311,13 @@ exports.updateMenuItem = async (req, res) => {
 // @route   DELETE /api/restaurants/:id/menu/:itemId
 exports.deleteMenuItem = async (req, res) => {
   try {
+    if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+      return res.status(404).json({ message: 'Restaurant not found' });
+    }
     const restaurant = await Restaurant.findById(req.params.id);
     if (!restaurant) return res.status(404).json({ message: 'Restaurant not found' });
 
-    if (restaurant.owner && restaurant.owner.toString() !== req.user._id.toString() && req.user.role !== 'admin') {
+    if (!canManageRestaurant(restaurant, req.user)) {
       return res.status(403).json({ message: 'Not authorized' });
     }
 

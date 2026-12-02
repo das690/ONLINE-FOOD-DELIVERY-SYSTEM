@@ -2,6 +2,10 @@ const nodemailer = require('nodemailer');
 
 const sendEmail = async (options) => {
   try {
+    if (!process.env.EMAIL_USER || !process.env.EMAIL_PASS) {
+      return { success: false, error: 'Email credentials not configured' };
+    }
+
     const transporter = nodemailer.createTransport({
       service: 'gmail',
       auth: {

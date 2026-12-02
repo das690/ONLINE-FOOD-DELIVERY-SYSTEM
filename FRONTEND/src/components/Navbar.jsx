@@ -15,13 +15,11 @@ import {
   X,
   ChevronDown,
   Sparkles,
-  Search,
-  UserCheck,
   Sun,
   Moon
 } from 'lucide-react';
 
-const cities = ['Bangalore', 'Delhi', 'Mumbai', 'Kolkata', 'Chennai', 'Hyderabad'];
+const cities = ['All', 'Bangalore', 'Delhi', 'Mumbai', 'Kolkata', 'Chennai', 'Hyderabad'];
 
 const Navbar = () => {
   const navigate = useNavigate();
@@ -107,7 +105,7 @@ const Navbar = () => {
                   aria-expanded={isCityDropdownOpen}
                 >
                   <MapPin className="w-3.5 h-3.5 text-brand-500 shrink-0" />
-                  <span className="font-bold text-surface-900">{selectedCity}</span>
+                  <span className="font-bold text-surface-900">{selectedCity === 'All' ? 'All Cities' : selectedCity}</span>
                   <ChevronDown className={`w-3.5 h-3.5 text-surface-400 transition-transform duration-200 ${isCityDropdownOpen ? 'rotate-180' : ''}`} />
                 </button>
 
@@ -124,15 +122,15 @@ const Navbar = () => {
                         key={city}
                         type="button"
                         onClick={() => handleCitySelect(city)}
-                        className={`w-full text-left px-4 py-2.5 text-xs font-semibold hover:bg-brand-50 hover:text-brand-600 flex items-center justify-between transition ${
+                        className={`w-full text-left px-4 py-2.5 text-xs font-semibold hover:bg-brand-50 dark:hover:bg-brand-950/40 hover:text-brand-600 flex items-center justify-between transition ${
                           selectedCity === city
-                            ? 'text-brand-600 bg-brand-50/70 font-bold'
+                            ? 'text-brand-600 bg-brand-50/70 dark:bg-brand-950/50 font-bold'
                             : 'text-surface-700'
                         }`}
                       >
                         <div className="flex items-center space-x-2">
                           <MapPin className={`w-3 h-3 ${selectedCity === city ? 'text-brand-500' : 'text-surface-400'}`} />
-                          <span>{city}</span>
+                          <span>{city === 'All' ? 'All Cities' : city}</span>
                         </div>
                         {selectedCity === city && (
                           <span className="w-2 h-2 rounded-full bg-brand-500 shadow-xs"></span>
@@ -336,7 +334,7 @@ const Navbar = () => {
                 className="text-xs font-extrabold border border-surface-200 rounded-xl px-3 py-1.5 bg-surface-50 text-surface-900 outline-none focus:ring-2 focus:ring-brand-500"
               >
                 {cities.map((c) => (
-                  <option key={c} value={c}>{c}</option>
+                  <option key={c} value={c}>{c === 'All' ? 'All Cities' : c}</option>
                 ))}
               </select>
             </div>

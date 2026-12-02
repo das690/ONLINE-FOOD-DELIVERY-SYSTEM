@@ -1,7 +1,7 @@
 import React from 'react';
 import { useSelector, useDispatch } from 'react-redux';
 import { resolveConflictAndAdd, dismissConflict } from '../redux/cartSlice';
-import { AlertCircle, ArrowRight, UtensilsCrossed } from 'lucide-react';
+import { AlertCircle, ArrowRight } from 'lucide-react';
 
 const RestaurantConflictModal = () => {
   const dispatch = useDispatch();

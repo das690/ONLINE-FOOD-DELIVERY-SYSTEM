@@ -16,7 +16,7 @@ const getInitialTheme = () => {
       document.documentElement.classList.add('dark');
       return 'dark';
     }
-  } catch (e) {
+  } catch (_e) {
     // Ignore fallback
   }
   document.documentElement.classList.remove('dark');
@@ -41,7 +41,7 @@ const themeSlice = createSlice({
         } else {
           document.documentElement.classList.remove('dark');
         }
-      } catch (e) {
+      } catch (_e) {
         // Ignore
       }
     },
@@ -55,7 +55,7 @@ const themeSlice = createSlice({
         } else {
           document.documentElement.classList.remove('dark');
         }
-      } catch (e) {
+      } catch (_e) {
         // Ignore
       }
     }
