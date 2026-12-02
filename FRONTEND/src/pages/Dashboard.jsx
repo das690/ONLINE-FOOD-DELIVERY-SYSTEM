@@ -117,7 +117,10 @@ const Dashboard = () => {
               api.get(`/orders/restaurant/${store._id}`).then((res) =>
                 (res.data || []).map((order) => ({
                   ...order,
-                  restaurant: order.restaurant || { _id: store._id, name: store.name, location: store.location }
+                  restaurant:
+                    typeof order.restaurant === 'object' && order.restaurant !== null
+                      ? order.restaurant
+                      : { _id: store._id, name: store.name, location: store.location }
                 }))
               )
             )
@@ -149,12 +152,14 @@ const Dashboard = () => {
     fetchDashboardData();
   }, [isAuthenticated, navigate, fetchDashboardData]);
 
+  const storeIdsKey = managedRestaurants.map((r) => r._id).join(',');
+
   // Real-time Socket.io listener for Owner / Admin live order updates
   useEffect(() => {
     if (!isAuthenticated || !isOwnerOrAdmin) return;
 
     const socket = getSocket();
-    const storeIds = managedRestaurants.map((r) => r._id);
+    const storeIds = storeIdsKey ? storeIdsKey.split(',') : [];
 
     const joinRooms = () => {
       storeIds.forEach((id) => socket.emit('joinRestaurantRoom', id));
@@ -191,7 +196,8 @@ const Dashboard = () => {
             ? {
                 ...o,
                 status: updated.status || o.status,
-                paymentStatus: updated.paymentStatus || o.paymentStatus
+                paymentStatus: updated.paymentStatus || o.paymentStatus,
+                statusTimeline: updated.timeline || updated.statusTimeline || o.statusTimeline
               }
             : o
         );
@@ -209,7 +215,7 @@ const Dashboard = () => {
       socket.off('allOrdersUpdate', handleOrderUpdate);
       storeIds.forEach((id) => socket.emit('leaveRestaurantRoom', id));
     };
-  }, [isAuthenticated, isOwnerOrAdmin, isOwner, isAdmin, managedRestaurants, dispatch]);
+  }, [isAuthenticated, isOwnerOrAdmin, isOwner, isAdmin, storeIdsKey, dispatch]);
 
   // Update order status (Owner / Admin)
   const handleUpdateStatus = async (orderId, newStatus) => {
@@ -648,9 +654,23 @@ const Dashboard = () => {
                       </div>
                     )}
 
-                    {/* Owner / Admin Status Advance Buttons */}
+                    {/* Owner / Admin Status Advance & Invoice Buttons */}
                     {isOwnerOrAdmin && (
-                      <div className="flex flex-wrap gap-1.5">
+                      <div className="flex flex-wrap gap-1.5 justify-end">
+                        <Link
+                          to={`/track/${order._id}`}
+                          className="border border-surface-200 text-surface-700 hover:text-brand-600 font-black text-xs px-3 py-2 rounded-xl hover:bg-surface-50 transition touch-target"
+                        >
+                          Track
+                        </Link>
+                        <button
+                          type="button"
+                          onClick={() => setInvoiceOrder(order)}
+                          className="border border-surface-200 text-surface-700 hover:text-brand-600 font-black text-xs px-3 py-2 rounded-xl hover:bg-surface-50 transition touch-target flex items-center space-x-1"
+                        >
+                          <Receipt className="w-3.5 h-3.5 text-brand-500" />
+                          <span>Invoice</span>
+                        </button>
                         {order.status === 'Pending' && (
                           <button
                             type="button"

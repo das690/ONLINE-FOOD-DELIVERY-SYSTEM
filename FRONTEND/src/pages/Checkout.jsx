@@ -50,16 +50,26 @@ const Checkout = () => {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
 
+  // Reset pendingOrderId if cart contents change
+  useEffect(() => {
+    setPendingOrderId(null);
+  }, [restaurantId, totalAmount, items]);
+
   // Fetch updated user addresses on mount
   useEffect(() => {
     const fetchProfile = async () => {
       try {
         const response = await api.get('/auth/me');
         if (response.data?.savedAddresses) {
-          setSavedAddressesList(response.data.savedAddresses);
-          dispatch(setSavedAddresses(response.data.savedAddresses));
-          if (response.data.savedAddresses.length > 0) {
+          const addrs = response.data.savedAddresses;
+          setSavedAddressesList(addrs);
+          dispatch(setSavedAddresses(addrs));
+          if (addrs.length > 0) {
             setShowNewAddressForm(false);
+            const defaultIdx = addrs.findIndex((a) => a.isDefault);
+            if (defaultIdx >= 0) {
+              setSelectedAddressIndex(defaultIdx);
+            }
           }
         }
       } catch (e) {
@@ -131,6 +141,9 @@ const Checkout = () => {
         const orderRes = await api.post('/orders', orderPayload);
         targetOrderId = orderRes.data._id;
         setPendingOrderId(targetOrderId);
+      } else {
+        // Sync updated payment method if user retries after dismissing Razorpay popup
+        await api.put(`/orders/${targetOrderId}/payment-method`, { paymentMethod });
       }
 
       // 2. Process Payment based on method

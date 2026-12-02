@@ -15,7 +15,11 @@ const parseDeliveryMinutes = (deliveryTime = '') => {
 // @route   GET /api/restaurants
 exports.getRestaurants = async (req, res) => {
   try {
-    const { search, cuisine, minRating, isVeg, sort, location } = req.query;
+    const search = typeof req.query.search === 'string' ? req.query.search : '';
+    const cuisine = typeof req.query.cuisine === 'string' ? req.query.cuisine : '';
+    const location = typeof req.query.location === 'string' ? req.query.location : '';
+    const sort = typeof req.query.sort === 'string' ? req.query.sort : '';
+    const { minRating, isVeg } = req.query;
     const query = {};
 
     if (search) {
@@ -36,8 +40,9 @@ exports.getRestaurants = async (req, res) => {
       query.location = { $regex: escapeRegex(location), $options: 'i' };
     }
 
-    if (minRating) {
-      query.rating = { $gte: Number(minRating) };
+    const parsedMinRating = Number(minRating);
+    if (minRating !== undefined && minRating !== '' && Number.isFinite(parsedMinRating)) {
+      query.rating = { $gte: parsedMinRating };
     }
 
     if (isVeg === 'true') {

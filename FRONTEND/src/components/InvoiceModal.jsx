@@ -75,7 +75,13 @@ const InvoiceModal = ({ order, isOpen, onClose }) => {
               <p className="text-sm font-black text-surface-900 dark:text-white">{invoiceNumber}</p>
               <p className="text-xs text-surface-500 font-medium">Date: {orderDate} at {orderTime}</p>
               <span className="inline-block mt-1 text-[10px] font-black uppercase tracking-wider px-2 py-0.5 rounded-full bg-emerald-100 dark:bg-emerald-950/80 text-emerald-800 dark:text-emerald-300">
-                {order.paymentStatus === 'Completed' || order.paymentMethod === 'cod' ? 'Invoice Paid' : 'Payment Verified'}
+                {order.paymentStatus === 'Completed'
+                  ? 'Invoice Paid'
+                  : order.paymentStatus === 'Failed'
+                  ? 'Payment Failed'
+                  : order.paymentMethod === 'cod'
+                  ? 'Cash on Delivery'
+                  : 'Payment Pending'}
               </span>
             </div>
           </div>

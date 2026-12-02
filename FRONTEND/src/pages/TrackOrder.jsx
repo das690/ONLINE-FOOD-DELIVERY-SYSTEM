@@ -39,6 +39,7 @@ const TrackOrder = () => {
   const [order, setOrder] = useState(null);
   const [currentStatus, setCurrentStatus] = useState('Pending');
   const [loading, setLoading] = useState(true);
+  const [fetchError, setFetchError] = useState('');
   const [socket, setSocket] = useState(null);
   const [cancelling, setCancelling] = useState(false);
   const [showCancelConfirm, setShowCancelConfirm] = useState(false);
@@ -67,12 +68,17 @@ const TrackOrder = () => {
 
   useEffect(() => {
     const fetchOrder = async () => {
+      setFetchError('');
       try {
         const response = await api.get(`/orders/${orderId}`);
         setOrder(response.data);
         setCurrentStatus(response.data.status);
       } catch (err) {
         console.error('Failed to fetch order', err);
+        setFetchError(
+          err.response?.data?.message ||
+            'Could not load order details. Please check your connection and try again.'
+        );
       } finally {
         setLoading(false);
       }
@@ -149,8 +155,14 @@ const TrackOrder = () => {
     return (
       <div className="max-w-md mx-auto my-20 p-8 bg-rose-50 border border-rose-200 text-rose-700 rounded-3xl text-center shadow-xs">
         <AlertCircle className="w-12 h-12 text-rose-500 mx-auto mb-3" />
-        <h3 className="text-lg font-bold mb-2">Order Not Found</h3>
-        <p className="text-xs text-rose-600 mb-6">Could not locate order ID: {orderId}</p>
+        <h3 className="text-lg font-bold mb-2">
+          {fetchError && !fetchError.toLowerCase().includes('not found')
+            ? 'Unable to Load Order'
+            : 'Order Not Found'}
+        </h3>
+        <p className="text-xs text-rose-600 mb-6">
+          {fetchError || `Could not locate order ID: ${orderId}`}
+        </p>
         <Link to="/" className="bg-rose-600 text-white font-bold px-6 py-2.5 rounded-xl text-xs inline-block">
           Back to Home
         </Link>

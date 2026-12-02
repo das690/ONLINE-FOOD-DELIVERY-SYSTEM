@@ -81,12 +81,26 @@ const runTests = async () => {
       `Menu items: ${singleRest.data.menu?.length}`
     );
 
-    // 4. Fetch coupons
+    // 4. Fetch coupons & test guest coupon apply
     const coupons = await request('/api/coupons');
     check(
       '4. Fetch Coupons:',
       coupons.status === 200 && Array.isArray(coupons.data) && coupons.data.length >= 4,
       `Coupons: ${Array.isArray(coupons.data) ? coupons.data.map(c => c.code).join(', ') : ''}`
+    );
+
+    const guestApply = await request('/api/coupons/apply', 'POST', { code: 'WELCOME50', orderTotal: 300 });
+    check(
+      '4b. Guest Apply Coupon:',
+      guestApply.status === 200 && guestApply.data?.discountAmount === 150,
+      `Discount: ₹${guestApply.data?.discountAmount}`
+    );
+
+    // 4c. Legacy unprefixed route alias check
+    const legacyRestaurants = await request('/restaurants');
+    check(
+      '4c. Legacy Route Alias (/restaurants):',
+      legacyRestaurants.status === 200 && Array.isArray(legacyRestaurants.data) && legacyRestaurants.data.length >= 8
     );
 
     // 5. Test Demo Customer Login
@@ -150,6 +164,39 @@ const runTests = async () => {
       fetchOrder.status === 200 && fetchOrder.data?._id === placedOrderId
     );
 
+    // 11. Test Owner Restaurant Orders Populates Restaurant Name
+    const ownerToken = ownerLogin.data.token;
+    const ownerOrders = await request(`/api/orders/restaurant/${sampleId}`, 'GET', null, { Authorization: `Bearer ${ownerToken}` });
+    check(
+      '11. Owner Restaurant Orders Populated:',
+      ownerOrders.status === 200 &&
+        Array.isArray(ownerOrders.data) &&
+        ownerOrders.data.some(o => o._id === placedOrderId && Boolean(o.restaurant?.name))
+    );
+
+    // 12. Test Switching Pending Razorpay Order to COD
+    let switchedOrderId = null;
+    try {
+      const rzpOrder = await request('/api/orders', 'POST', {
+        ...orderPayload,
+        paymentMethod: 'razorpay'
+      }, { Authorization: `Bearer ${customerToken}` });
+      switchedOrderId = rzpOrder.data?._id;
+      const switched = await request(`/api/orders/${switchedOrderId}/payment-method`, 'PUT', {
+        paymentMethod: 'cod'
+      }, { Authorization: `Bearer ${customerToken}` });
+      check(
+        '12. Switch Pending Order Payment Method:',
+        switched.status === 200 &&
+          switched.data?.paymentMethod === 'cod' &&
+          switched.data?.status === 'Confirmed'
+      );
+    } finally {
+      if (switchedOrderId) {
+        await Order.findByIdAndDelete(switchedOrderId).catch(() => {});
+      }
+    }
+
     if (placedOrderId) {
       await Order.findByIdAndDelete(placedOrderId).catch(() => {});
     }
@@ -159,7 +206,7 @@ const runTests = async () => {
       process.exit(1);
     }
 
-    console.log('\n🎉 ALL 10 BACKEND INTEGRATION TESTS PASSED PERFECTLY!\n');
+    console.log('\n🎉 ALL BACKEND INTEGRATION TESTS PASSED PERFECTLY!\n');
     process.exit(0);
   } catch (err) {
     console.error('Test execution error:', err);

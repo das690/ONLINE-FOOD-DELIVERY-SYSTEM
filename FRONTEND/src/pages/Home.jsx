@@ -1,7 +1,8 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
-import { useSelector } from 'react-redux';
+import { useSelector, useDispatch } from 'react-redux';
 import { Search, Sparkles, Clock, Award, X, TrendingUp } from 'lucide-react';
 import api from '../utils/api';
+import { setSelectedCity } from '../redux/authSlice';
 import RestaurantCard from '../components/RestaurantCard';
 import CategoryBar from '../components/CategoryBar';
 import FilterBar from '../components/FilterBar';
@@ -9,10 +10,12 @@ import FilterBar from '../components/FilterBar';
 const QUICK_TAGS = ['Biryani', 'Pizza', 'Burger', 'Paneer', 'Chinese', 'Desserts', 'Dosa'];
 
 const Home = () => {
+  const dispatch = useDispatch();
   const { selectedCity } = useSelector((state) => state.auth);
 
   const [restaurants, setRestaurants] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [wakingServer, setWakingServer] = useState(false);
   const [error, setError] = useState('');
   const [searchTerm, setSearchTerm] = useState('');
   const [activeCategory, setActiveCategory] = useState('All');
@@ -24,8 +27,23 @@ const Home = () => {
     sort: 'relevance'
   });
 
+  const abortRef = useRef(null);
+
   const fetchRestaurants = useCallback(async () => {
+    if (abortRef.current) {
+      abortRef.current.abort();
+    }
+    const controller = new AbortController();
+    abortRef.current = controller;
+
     setLoading(true);
+    setWakingServer(false);
+    const wakeTimer = setTimeout(() => {
+      if (!controller.signal.aborted) {
+        setWakingServer(true);
+      }
+    }, 3500);
+
     try {
       const params = {};
       if (selectedCity && selectedCity !== 'All') params.location = selectedCity;
@@ -35,14 +53,28 @@ const Home = () => {
       if (filters.vegOnly) params.isVeg = true;
       if (filters.sort !== 'relevance') params.sort = filters.sort;
 
-      const response = await api.get('/restaurants', { params });
-      setRestaurants(response.data);
+      const response = await api.get('/restaurants', {
+        params,
+        signal: controller.signal
+      });
+      setRestaurants(Array.isArray(response.data) ? response.data : []);
       setError('');
     } catch (err) {
+      if (err?.code === 'ERR_CANCELED' || err?.name === 'CanceledError') {
+        return;
+      }
       console.error('Fetch restaurants error:', err);
-      setError('Could not connect to backend server. Make sure BACKEND is running.');
+      const serverMsg = err.response?.data?.message;
+      setError(
+        serverMsg ||
+          'Could not connect to backend server. If the cloud server is waking up, wait a few seconds and click Retry.'
+      );
     } finally {
-      setLoading(false);
+      clearTimeout(wakeTimer);
+      if (!controller.signal.aborted) {
+        setLoading(false);
+        setWakingServer(false);
+      }
     }
   }, [selectedCity, searchTerm, activeCategory, filters]);
 
@@ -52,14 +84,17 @@ const Home = () => {
     if (isFirstRender.current) {
       isFirstRender.current = false;
       fetchRestaurants();
-      return;
+      return () => abortRef.current?.abort();
     }
 
     const delayDebounce = setTimeout(() => {
       fetchRestaurants();
     }, searchTerm ? 350 : 0);
 
-    return () => clearTimeout(delayDebounce);
+    return () => {
+      clearTimeout(delayDebounce);
+      abortRef.current?.abort();
+    };
   }, [searchTerm, fetchRestaurants]);
 
   const handleResetFilters = () => {
@@ -147,7 +182,10 @@ const Home = () => {
               <button
                 key={tag}
                 type="button"
-                onClick={() => setSearchTerm(tag)}
+                onClick={() => {
+                  setActiveCategory('All');
+                  setSearchTerm(tag);
+                }}
                 className="text-[11px] font-bold bg-white/15 hover:bg-white/25 text-white px-2.5 py-1 rounded-lg backdrop-blur-xs transition active:scale-95 border border-white/15"
               >
                 {tag}
@@ -178,7 +216,9 @@ const Home = () => {
       {/* Cuisine Story Circles */}
       <CategoryBar
         activeCategory={activeCategory}
-        onSelectCategory={(cat) => setActiveCategory(cat)}
+        onSelectCategory={(cat) =>
+          setActiveCategory((prev) => (prev === cat && cat !== 'All' ? 'All' : cat))
+        }
       />
 
       {/* Promotional Value Banners */}
@@ -239,19 +279,26 @@ const Home = () => {
 
       {/* Loading Skeletons */}
       {loading ? (
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6">
-          {[...Array(8)].map((_, idx) => (
-            <div key={idx} className="bg-white rounded-3xl overflow-hidden shadow-xs border border-surface-200 animate-pulse flex flex-col h-80">
-              <div className="h-48 bg-surface-200"></div>
-              <div className="p-4 space-y-3 flex-1 flex flex-col justify-between">
-                <div className="space-y-2">
-                  <div className="h-4 bg-surface-200 rounded-lg w-3/4"></div>
-                  <div className="h-3 bg-surface-200 rounded-lg w-1/2"></div>
-                </div>
-                <div className="h-3 bg-surface-200 rounded-lg w-full"></div>
-              </div>
+        <div>
+          {wakingServer && (
+            <div className="mb-5 p-3.5 rounded-2xl bg-amber-50 border border-amber-200 text-amber-800 text-xs font-bold text-center">
+              Connecting to backend server (waking up if idle, please wait a few seconds)...
             </div>
-          ))}
+          )}
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6">
+            {[...Array(8)].map((_, idx) => (
+              <div key={idx} className="bg-white rounded-3xl overflow-hidden shadow-xs border border-surface-200 animate-pulse flex flex-col h-80">
+                <div className="h-48 bg-surface-200"></div>
+                <div className="p-4 space-y-3 flex-1 flex flex-col justify-between">
+                  <div className="space-y-2">
+                    <div className="h-4 bg-surface-200 rounded-lg w-3/4"></div>
+                    <div className="h-3 bg-surface-200 rounded-lg w-1/2"></div>
+                  </div>
+                  <div className="h-3 bg-surface-200 rounded-lg w-full"></div>
+                </div>
+              </div>
+            ))}
+          </div>
         </div>
       ) : error ? (
         <div className="bg-rose-50 border border-rose-200 text-rose-700 p-8 rounded-3xl text-center max-w-xl mx-auto my-12 shadow-sm">
@@ -273,13 +320,24 @@ const Home = () => {
           <p className="text-surface-500 text-xs sm:text-sm mb-6 leading-relaxed">
             We couldn't find any match for your search criteria in {selectedCity === 'All' ? 'any city' : selectedCity}. Try modifying or clearing your filters.
           </p>
-          <button
-            type="button"
-            onClick={handleResetFilters}
-            className="bg-brand-500 text-white font-extrabold px-6 py-3 rounded-2xl text-xs sm:text-sm shadow-md shadow-brand-500/25 hover:bg-brand-600 transition touch-target"
-          >
-            Reset All Filters
-          </button>
+          <div className="flex flex-wrap items-center justify-center gap-3">
+            {selectedCity !== 'All' && (
+              <button
+                type="button"
+                onClick={() => dispatch(setSelectedCity('All'))}
+                className="bg-surface-900 text-white font-extrabold px-5 py-3 rounded-2xl text-xs sm:text-sm shadow-md hover:bg-black transition touch-target"
+              >
+                Show All Cities
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={handleResetFilters}
+              className="bg-brand-500 text-white font-extrabold px-6 py-3 rounded-2xl text-xs sm:text-sm shadow-md shadow-brand-500/25 hover:bg-brand-600 transition touch-target"
+            >
+              Reset All Filters
+            </button>
+          </div>
         </div>
       ) : (
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-5 sm:gap-6">

@@ -19,7 +19,7 @@ const initialState = {
   isAuthenticated: !!tokenFromStorage,
   favorites: (userFromStorage?.favorites || []).map(f => typeof f === 'object' && f !== null ? f._id : f),
   savedAddresses: userFromStorage?.savedAddresses || [],
-  selectedCity: localStorage.getItem('selectedCity') || 'Bangalore',
+  selectedCity: localStorage.getItem('selectedCity') || 'All',
 };
 
 const authSlice = createSlice({

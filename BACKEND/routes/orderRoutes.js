@@ -7,6 +7,7 @@ const {
   getRestaurantOrders,
   getAllOrders,
   updateOrderStatus,
+  updateOrderPaymentMethod,
   cancelOrder,
   updateDeliveryLocation
 } = require('../controllers/orderController');
@@ -24,6 +25,7 @@ router.get('/:id', protect, getOrderById);
 
 // Status and tracking — restricted to owners and admins
 router.put('/:id/status', protect, restrictTo('restaurant_owner', 'admin'), updateOrderStatus);
+router.put('/:id/payment-method', protect, updateOrderPaymentMethod);
 router.put('/:id/cancel', protect, cancelOrder);
 router.put('/:id/location', protect, updateDeliveryLocation);
 

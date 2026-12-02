@@ -193,6 +193,7 @@ exports.getMyOrders = async (req, res) => {
   try {
     const orders = await Order.find({ customer: req.user._id })
       .populate('restaurant', 'name imageUrl location cuisine')
+      .populate('customer', 'name email phone')
       .sort({ createdAt: -1 });
 
     res.status(200).json(orders);
@@ -252,6 +253,7 @@ exports.getRestaurantOrders = async (req, res) => {
     }
 
     const orders = await Order.find({ restaurant: restaurantId })
+      .populate('restaurant', 'name location imageUrl')
       .populate('customer', 'name email phone address')
       .sort({ createdAt: -1 });
 
@@ -368,6 +370,77 @@ exports.updateOrderStatus = async (req, res) => {
   }
 };
 
+// @desc    Switch payment method on an unpaid pending order (e.g., Razorpay dismissed -> COD/UPI)
+// @route   PUT /api/orders/:id/payment-method
+exports.updateOrderPaymentMethod = async (req, res) => {
+  try {
+    const { paymentMethod } = req.body || {};
+    const orderId = req.params.id;
+    if (!mongoose.Types.ObjectId.isValid(orderId)) {
+      return res.status(404).json({ message: 'Order not found' });
+    }
+    if (!['razorpay', 'cod', 'upi'].includes(paymentMethod)) {
+      return res.status(400).json({ message: 'Invalid payment method' });
+    }
+
+    const order = await Order.findById(orderId)
+      .populate('restaurant', 'name owner')
+      .populate('customer', 'name email phone');
+    if (!order) return res.status(404).json({ message: 'Order not found' });
+
+    const customerId = order.customer?._id || order.customer;
+    if (customerId?.toString() !== req.user._id.toString() && req.user.role !== 'admin') {
+      return res.status(403).json({ message: 'Not authorized to update payment method for this order' });
+    }
+
+    if (order.paymentStatus === 'Completed' || order.status !== 'Pending') {
+      return res.status(400).json({ message: 'Payment method can no longer be changed for this order' });
+    }
+
+    order.paymentMethod = paymentMethod;
+    if (paymentMethod === 'cod') {
+      order.status = 'Confirmed';
+      if (order.deliveryCoordinates) {
+        order.deliveryCoordinates.progressPercent = 25;
+      }
+      order.statusTimeline.push({
+        status: 'Confirmed',
+        timestamp: new Date(),
+        note: 'Order confirmed with Cash on Delivery'
+      });
+    }
+
+    await order.save();
+
+    if (paymentMethod === 'cod') {
+      const io = req.app.get('io');
+      if (io) {
+        const restId = order.restaurant?._id || order.restaurant;
+        const updatePayload = {
+          orderId: order._id.toString(),
+          status: order.status,
+          paymentStatus: order.paymentStatus,
+          progressPercent: order.deliveryCoordinates?.progressPercent ?? 25,
+          timeline: order.statusTimeline
+        };
+        io.to(`order_${order._id}`).emit('statusUpdate', updatePayload);
+        if (restId) {
+          io.to(`restaurant_${restId}`).emit('statusUpdate', updatePayload);
+        }
+        io.emit('allOrdersUpdate', {
+          ...order.toObject(),
+          customerName: order.customer?.name || 'Valued Customer'
+        });
+      }
+    }
+
+    res.status(200).json(order);
+  } catch (error) {
+    console.error('updateOrderPaymentMethod error:', error);
+    res.status(500).json({ message: 'Failed to update payment method', error: error.message });
+  }
+};
+
 // @desc    Cancel order (if pending or confirmed)
 // @route   PUT /api/orders/:id/cancel
 exports.cancelOrder = async (req, res) => {
@@ -381,7 +454,7 @@ exports.cancelOrder = async (req, res) => {
     if (!order) return res.status(404).json({ message: 'Order not found' });
 
     const customerId = order.customer?._id || order.customer;
-    if (customerId.toString() !== req.user._id.toString() && req.user.role !== 'admin') {
+    if (customerId?.toString() !== req.user._id.toString() && req.user.role !== 'admin') {
       return res.status(403).json({ message: 'Not authorized to cancel this order' });
     }
 

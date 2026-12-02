@@ -109,21 +109,31 @@ const paymentRoutes = require('./routes/paymentRoutes');
 const couponRoutes = require('./routes/couponRoutes');
 const reviewRoutes = require('./routes/reviewRoutes');
 
-app.use('/api/auth', authRoutes);
-app.use('/api/restaurants', restaurantRoutes);
-app.use('/api/orders', orderRoutes);
-app.use('/api/payments', paymentRoutes);
-app.use('/api/coupons', couponRoutes);
-app.use('/api/reviews', reviewRoutes);
+const apiRoutes = [
+  ['/auth', authRoutes],
+  ['/restaurants', restaurantRoutes],
+  ['/orders', orderRoutes],
+  ['/payments', paymentRoutes],
+  ['/coupons', couponRoutes],
+  ['/reviews', reviewRoutes]
+];
 
-// Health check endpoint
-app.get('/api/health', (req, res) => {
+for (const [routePath, router] of apiRoutes) {
+  app.use(`/api${routePath}`, router);
+  // Alias unprefixed routes for legacy frontend builds that omit /api
+  app.use(routePath, router);
+}
+
+// Health check endpoints
+const healthHandler = (req, res) => {
   res.status(200).json({
     status: 'healthy',
     message: 'FoodExpress API is running with Socket.io & Payments',
     timestamp: new Date().toISOString()
   });
-});
+};
+app.get('/api/health', healthHandler);
+app.get('/health', healthHandler);
 
 app.get('/', (req, res) => {
   res.send('FoodExpress Delivery System API is running...');

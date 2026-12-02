@@ -174,7 +174,7 @@
     border-color: #24201e !important;
   }
 
-  .dark input:not([type="checkbox"]):not([type="radio"]),
+  .dark input:not([type="checkbox"]):not([type="radio"]):not(.bg-transparent),
   .dark textarea,
   .dark select {
     background-color: #171514 !important;

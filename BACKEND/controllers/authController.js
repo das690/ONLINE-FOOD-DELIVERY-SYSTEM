@@ -202,7 +202,7 @@ exports.getMe = async (req, res) => {
   try {
     const user = await User.findById(req.user._id)
       .select('-password')
-      .populate('favorites', 'name imageUrl cuisine rating deliveryTime location');
+      .populate('favorites', 'name imageUrl cuisine rating deliveryTime location priceForTwo discountText');
 
     if (!user) {
       return res.status(404).json({ message: 'User not found' });
@@ -374,8 +374,16 @@ exports.forgotPassword = async (req, res) => {
       html: message
     });
 
+    if (process.env.NODE_ENV === 'production' && !emailResult.success) {
+      return res.status(500).json({
+        message: 'Failed to send password reset email. Please try again later.'
+      });
+    }
+
     const responseData = {
-      message: 'Password reset link sent to your email',
+      message: emailResult.success
+        ? 'Password reset link sent to your email'
+        : 'Password reset link generated (email delivery unavailable in dev mode)',
       emailSent: emailResult.success
     };
 
